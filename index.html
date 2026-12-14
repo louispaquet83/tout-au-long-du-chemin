@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tout au long du chemin</title>
+<meta name="claude:search" content="Petit jeu contemplatif en WebGL : vue plongeante sur une eau calme qui reflète un ciel pâle, un martinet vole de gauche à droite pendant que l'eau défile. On le fait monter ou descendre jusqu'à plonger dans l'eau, et on rassemble d'autres oiseaux qui volent avec lui, chacun portant son petit soleil reflété. Jeu poétique et d'ambiance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#f6f3ee}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#8794a1;touch-action:none;-webkit-user-select:none;user-select:none}
+body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;color:var(--ink)}
+canvas{position:fixed;inset:0;width:100%!important;height:100%!important;display:block}
+p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
+@media (max-width:600px){#intro p,#whisper,#end p{font-size:19.5px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#intro{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:radial-gradient(ellipse at 50% 45%,rgba(60,75,90,0),rgba(40,52,64,.4));transition:opacity 1.8s ease;z-index:3}
+#intro.gone{opacity:0;pointer-events:none}
+#intro h1{font-weight:400;font-size:clamp(42px,8vw,76px);line-height:1.05;}
+#intro p{font-size:clamp(17px,2.4vw,21px);line-height:1.5;opacity:.95;margin:18px auto 32px;max-width:36ch;}
+#go{font:400 20px "Cormorant Garamond",Georgia,serif;color:#3d4b58;background:#faf7f0;border:0;border-radius:999px;padding:12px 34px;min-height:48px;cursor:pointer;}
+#go:focus-visible,#mute:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#keys{display:none}
+#hud{position:fixed;left:22px;bottom:18px;z-index:2;font-size:20px;opacity:0;transition:opacity 2s;}
+#hud.on{opacity:.85}
+#end{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;text-align:center;opacity:0;pointer-events:none;transition:opacity 2.5s ease;width:min(80vw,340px)}
+#end.on{opacity:1;pointer-events:auto}
+#end p{font-size:clamp(17px,2.4vw,21px);line-height:1.45;margin:0 0 16px;}
+#again{font:400 18px "Cormorant Garamond",Georgia,serif;color:#3d4b58;background:#faf7f0;border:0;border-radius:999px;padding:10px 26px;min-height:46px;cursor:pointer;}
+#again:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#replay{position:fixed;left:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
+#refl{position:fixed;right:70px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
+#refl:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#mute{position:fixed;right:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
+#whisper{position:fixed;left:50%;top:auto;bottom:9%;transform:translateX(-50%);width:min(92vw,620px);text-align:center;z-index:2;font-size:clamp(17px,2.4vw,21px);line-height:1.5;opacity:0;transition:opacity 2.4s ease;pointer-events:none;}
+#whisper.on{opacity:.95}
+#whisper b{display:block;font-weight:500;font-size:clamp(24px,3.6vw,32px);margin-bottom:6px;letter-spacing:.01em}
+#err{position:fixed;inset:auto 0 40% 0;text-align:center;font-size:20px;display:none;z-index:4}
+</style>
+<div id="intro">
+  <div>
+    <h1>Tout au long du chemin</h1>
+    <p>On commence tous notre vie seuls. Puis, au fil du chemin, des gens nous&nbsp;rejoignent.</p>
+    <button id="go">Prendre son envol</button>
+  </div>
+</div>
+<div id="whisper"></div>
+<div id="hud" hidden></div>
+<button id="mute" aria-label="Couper le son">son</button>
+<button id="replay" aria-label="Rejouer la séquence">rejouer</button>
+<div id="end"><p>Chaque rencontre nous transforme et nous rend plus&nbsp;forts.</p><button id="again">Revivre l’histoire</button></div>
+<div id="err">Ce navigateur n'arrive pas à afficher le WebGL.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+if(!window.THREE){document.getElementById('err').style.display='block';throw new Error('no three');}
+const rand=(a,b)=>a+Math.random()*(b-a);
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+/* ================= renderer / scene ================= */
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});}
+catch(e){document.getElementById('err').style.display='block';throw e;}
+renderer.setPixelRatio(Math.min(1.75,window.devicePixelRatio||1));
+renderer.localClippingEnabled=true;
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(44,1,.1,1200);
+scene.fog=new THREE.Fog(0xaab4be,7,22);
+
+const MAXB=20,MAXR=40;
+let mirrorMode=true;try{mirrorMode=localStorage.getItem('martinets-reflet')!=='lumiere';}catch(e){}
+const REFL_SCALE=()=>1+.12*(1-waterMat.uniforms.uMirror.value);
+
+/* ================= water shader ================= */
+const SKYLIB=`
+    const vec3 HAZE=vec3(.825,.83,.85);
+    float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+    float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return s;}
+    // noise whose finest details fade with distance (no shimmering stripes near the horizon)
+    float fbmL(vec2 p,float lod){float s=0.,a=.5;
+      for(int i=0;i<6;i++){float w=clamp(5.5-float(i)-lod,0.,1.);s+=a*mix(.5,vn(p),w);p=p*2.07+vec2(17.1,9.2);a*=.5;}
+      return s;}
+    float cloudD(vec2 p,float lod){
+      vec2 w=vec2(fbmL(p*.55+vec2(3.1,1.7),lod),fbmL(p*.55+vec2(8.3,2.8),lod));
+      return fbmL(p+(w-.5)*1.6+vec2(uTime*.005,0.),lod);
+    }
+    // overcast sky, slightly blue, with real-looking clouds: billowy shapes,
+    // brighter where the light comes from, grey-blue shaded undersides
+    vec3 sky(vec3 R,vec2 base){
+      vec3 hor=vec3(.80,.825,.865),zen=vec3(.49,.595,.74);
+      vec3 c=mix(hor,zen,smoothstep(.04,.6,R.y));
+      float ry=max(R.y,.012),dist=60./ry;
+      float lod=clamp(log2(dist/60.)*1.35,0.,5.);
+      vec2 p=(base+R.xz*dist)*.0065;
+      float d=cloudD(p,lod);
+      float cov=smoothstep(.40,.64,d);
+      float d2=cloudD(p+vec2(-.05,.035),lod);
+      float lit=clamp(.5+(d-d2)*7.,0.,1.);
+      vec3 cc=mix(vec3(.58,.62,.69),vec3(1.,.99,.985),lit);
+      cc=mix(cc,cc*.92,smoothstep(.62,.9,d));      // thick cores a bit darker
+      c=mix(c*.95,cc,cov*.95*smoothstep(0.,.03,R.y));
+      c=mix(c,c*vec3(1.02,.99,.98)+.03,uLight);
+      return mix(c,HAZE,exp(-max(R.y,0.)*11.));
+    }
+    vec3 lens(vec3 col){
+      vec2 uv=gl_FragCoord.xy/uRes;
+      float vig=smoothstep(1.15,.35,length((uv-.5)*vec2(1.,1.1)));
+      col*=mix(.80,1.,vig);
+      float L=dot(col,vec3(.299,.587,.114));
+      col=mix(col,col*vec3(.93,.98,1.09),(1.-smoothstep(.15,.6,L))*.55);   // ~5% bluer darks
+      col=mix(col,col*vec3(1.05,1.01,.94),smoothstep(.55,.95,L)*.55);      // ~5% warmer lights
+      col+=(h21(gl_FragCoord.xy+fract(uTime)*91.)-.5)*.018;
+      return col;
+    }`;
+const ripU=[],wakeU=[];const MAXW=32;
+for(let i=0;i<MAXW;i++)wakeU.push(new THREE.Vector4(0,0,-100,0));
+for(let i=0;i<MAXR;i++)ripU.push(new THREE.Vector4(0,0,-100,0));
+const waterMat=new THREE.ShaderMaterial({
+  depthWrite:false,
+  uniforms:{
+    uTime:{value:0},uCam:{value:new THREE.Vector3()},uRes:{value:new THREE.Vector2(1,1)},
+    uHalo:{value:1},uWake:{value:wakeU},uRip:{value:ripU},uLight:{value:0},uMirror:{value:1},uStreak:{value:0},uSun:{value:new THREE.Vector4(0,0,0,0)},uMask:{value:null},uB1:{value:null},uB2:{value:null}
+  },
+  vertexShader:`
+    varying vec3 vW;
+    void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader:`
+    precision highp float;
+    varying vec3 vW;
+    uniform float uTime,uLight,uMirror;uniform vec3 uCam;uniform vec2 uRes;
+    uniform vec4 uRip[${MAXR}];uniform vec4 uWake[32];uniform sampler2D uMask,uB1,uB2;uniform float uStreak,uHalo;uniform vec4 uSun;
+${SKYLIB}
+    // gentle surface: long wind streaks + slow swell
+    float hgt(vec2 q){
+      // broad, soft swells drifting slowly; no fine detail so they don't read as little circles
+      float t=uTime*.35,n=vn(q*.22+t*.02)*1.4;vec2 r=q*vec2(.75,1.);
+      float h=.0058*sin(dot(r,vec2(.80,.60))*2.3+t*1.1+n)
+             +.0044*sin(dot(r,vec2(-.55,.84))*3.3+t*1.35+n*1.3)
+             +.0030*sin(dot(r,vec2(.97,-.24))*4.6+t*1.6-n);
+      h+=.004*vn(q*1.1+vec2(t*.15,-t*.08));
+      return h+.012*vn(q*.18+vec2(t*.02,t*.01));
+    }
+
+    void main(){
+      vec2 q=vW.xz;float e=.03;
+      float h0=hgt(q);
+      vec2 g=vec2(hgt(q+vec2(e,0))-h0,hgt(q+vec2(0,e))-h0)/e;
+      // dive ripples: rings travelling outward
+      float dimple=0.;
+      for(int i=0;i<${MAXR};i++){
+        vec4 r=uRip[i];float t=uTime-r.z;
+        if(t<0.||t>4.5)continue;
+        // negative strength = a soft, broad swell (the cursor's wake), positive = a crisp splash ring
+        bool soft=r.w<0.;float amp=abs(r.w);
+        vec2 d=q-r.xy;float L=length(d)+1e-4;
+
+        float front=(soft?.05:.12)+(soft?.26:.55)*t;
+        float x=L-front;
+        if(x>(soft?.3:.05))continue;
+        float env=amp*exp(-t*(soft?.55:.85))*exp(x*(soft?.6:2.6))*smoothstep(soft?.3:.05,soft?-.1:-.02,x)*smoothstep(4.5,soft?2.2:3.6,t);
+        float k=soft?4.2:22.;
+        g+=(d/L)*cos(x*k)*k*.017*env*min(1.,t*(soft?1.2:2.5));
+        if(!soft)dimple+=amp*exp(-t*3.)*exp(-L*L*60.);
+      }
+      // the cursor's wake: broad, gentle swells spreading out and fading slowly
+      for(int i=0;i<32;i++){
+        vec4 r=uWake[i];float t=uTime-r.z;
+        if(t<0.||t>6.)continue;
+        vec2 d=q-r.xy;float L=length(d)+1e-4;
+        float fr=.25+.3*t,sg=.55+.25*t,xx=(L-fr)/sg;
+        float h=r.w*exp(-xx*xx)*exp(-t*.45)*smoothstep(6.,2.5,t)*min(1.,t*1.5);
+        g+=(d/L)*(-2.*xx/sg)*h*.06*smoothstep(0.,.45,L);
+      }
+      vec3 N=normalize(vec3(-g.x,1.,-g.y));
+      vec3 V=normalize(uCam-vW);
+      vec3 R=reflect(-V,N);
+      float ndv=max(dot(N,V),0.);
+      float fr=mix(.42,.8,smoothstep(.93,.3,ndv));
+      vec3 deep=vec3(.18,.245,.32);
+      vec3 col=mix(deep,sky(R,q)*.9,fr);
+      col=mix(col,HAZE,pow(smoothstep(3.,90.,length(vW-uCam)),.6));
+      col*=1.-dimple*.5;
+      // each bird's reflection, lit like a little sun and bled by the light
+      vec2 uv=gl_FragCoord.xy/uRes+vec2(N.x,-N.z)*.075;
+      vec4 M=texture2D(uMask,uv),B1=texture2D(uB1,uv);
+      float m=M.r,b1=B1.r,b2=texture2D(uB2,uv).r;
+      vec3 warm=vec3(1.,.965,.88);
+      vec3 glow=vec3(1.,.97,.9)*(m*.8*mix(.25,1.,uHalo)+b1*1.4)+vec3(1.,.86,.56)*b2*8.*mix(.12,1.,uHalo)+vec3(1.,.99,.97)*smoothstep(.5,.95,m)*.35*uHalo;
+      // two looks: the birds' glowing reflection, or a plain mirror image of the dark bird
+      // the finale: each light stretches down the water into a column of glints
+      if(uStreak>0.){
+        glow*=1.-uStreak*.75;
+        float st=0.;
+        for(int k=-8;k<=14;k++){float f=float(k);
+          vec2 o=vec2(sin(f*1.7+uTime*.8)*.002,f*.024*uStreak);
+          float wgt=k<0?(1.+f/9.)*.9:(1.-f/15.);
+          st+=(texture2D(uB1,uv+o).r*.7+texture2D(uMask,uv+o).r*1.3)*wgt;}
+        glow+=vec3(1.,.93,.80)*st*uStreak*.35;
+      }
+      if(uSun.w>0.){
+        // sunlight bouncing off the actual waves: a column that wavers with their broad shapes
+        vec3 Ns=normalize(vec3(-g.x*3.2,1.,-g.y*3.2));   // waves seen by the low sun: their slopes matter more
+        vec3 Rs=reflect(-V,Ns);
+        vec3 Ls=normalize(uSun.xyz-vW);float d=max(dot(Rs,Ls),0.);
+        glow+=vec3(1.,.95,.84)*(pow(d,1400.)*2.4+pow(d,220.)*.5+pow(d,35.)*.09)*uSun.w;
+      }
+      vec3 lit=col+glow*(1.-col*.5);
+      float ms=clamp(M.g*.22+B1.g*1.25,0.,1.);
+      col=mix(lit,lit*vec3(.3,.31,.33)+vec3(.04,.045,.05),ms*.36);
+      // vignette + fine grain, like the lens in the film
+      col=lens(col);
+      gl_FragColor=vec4(min(col,vec3(1.)),1.);
+    }`
+});
+const water=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000,1,1),waterMat);
+const skyMat=new THREE.ShaderMaterial({depthWrite:false,side:THREE.BackSide,fog:false,
+  uniforms:{uTime:waterMat.uniforms.uTime,uLight:waterMat.uniforms.uLight,uCam:waterMat.uniforms.uCam,uRes:waterMat.uniforms.uRes,uMask:waterMat.uniforms.uMask,uB1:waterMat.uniforms.uB1,uB2:waterMat.uniforms.uB2,uHalo:waterMat.uniforms.uHalo},
+  vertexShader:`varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader:`precision highp float;varying vec3 vW;uniform float uTime,uLight;uniform vec3 uCam;uniform vec2 uRes;uniform sampler2D uMask,uB1,uB2;uniform float uHalo;
+    ${SKYLIB}
+    void main(){vec3 D=normalize(vW-uCam);vec3 col=sky(D,uCam.xz);
+      vec2 uv=gl_FragCoord.xy/uRes;float m=texture2D(uMask,uv).r,b1=texture2D(uB1,uv).r,b2=texture2D(uB2,uv).r;
+      vec3 glow=vec3(1.,.97,.9)*(m*.8*mix(.25,1.,uHalo)+b1*1.4)+vec3(1.,.86,.56)*b2*8.*mix(.12,1.,uHalo)+vec3(1.,.99,.97)*smoothstep(.5,.95,m)*.35*uHalo;
+      col=col+glow*(1.-col*.5);
+      gl_FragColor=vec4(min(lens(col),vec3(1.)),1.);}`});
+const skyDome=new THREE.Mesh(new THREE.SphereGeometry(480,32,16),skyMat);skyDome.renderOrder=-1;scene.add(skyDome);
+water.rotation.x=-Math.PI/2;water.renderOrder=0;scene.add(water);
+
+/* ================= swift model ================= */
+const above=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+const below=new THREE.Plane(new THREE.Vector3(0,-1,0),0);
+const birdMat=new THREE.MeshBasicMaterial({morphTargets:true,color:0x2a2523,side:THREE.DoubleSide,clippingPlanes:[above],fog:false});
+scene.add(new THREE.HemisphereLight(0xe6e9ee,0x1a2027,.55));
+const sun=new THREE.DirectionalLight(0xffe6c4,1.6);sun.position.set(-1.5,3.2,-7);scene.add(sun);
+const mirMat=new THREE.MeshBasicMaterial({morphTargets:true,color:0xffffff,side:THREE.DoubleSide,clippingPlanes:[below],depthTest:false,depthWrite:false,fog:false});
+const mirScene=new THREE.Scene();
+// light mask + two blur levels
+const rtOpt={minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,type:renderer.capabilities.isWebGL2?THREE.HalfFloatType:THREE.UnsignedByteType};
+const rtMask=new THREE.WebGLRenderTarget(4,4,rtOpt),rtA=new THREE.WebGLRenderTarget(4,4,rtOpt),rtB=new THREE.WebGLRenderTarget(4,4,rtOpt),rtC=new THREE.WebGLRenderTarget(4,4,rtOpt),rtD=new THREE.WebGLRenderTarget(4,4,rtOpt);
+const blurMat=new THREE.ShaderMaterial({uniforms:{tex:{value:null},dir:{value:new THREE.Vector2()}},depthTest:false,depthWrite:false,
+  vertexShader:`varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`precision highp float;varying vec2 vUv;uniform sampler2D tex;uniform vec2 dir;
+    void main(){float w[5];w[0]=.227;w[1]=.195;w[2]=.122;w[3]=.054;w[4]=.016;
+      vec4 c=texture2D(tex,vUv)*w[0];
+      for(int i=1;i<5;i++){c+=texture2D(tex,vUv+dir*float(i))*w[i];c+=texture2D(tex,vUv-dir*float(i))*w[i];}
+      gl_FragColor=c;}`});
+const fsScene=new THREE.Scene(),fsCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+fsScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),blurMat));
+function blur(src,dst,dx,dy){blurMat.uniforms.tex.value=src.texture;blurMat.uniforms.dir.value.set(dx/src.width,dy/src.height);renderer.setRenderTarget(dst);renderer.render(fsScene,fsCam);}
+waterMat.uniforms.uMirror.value=mirrorMode?1:0;
+waterMat.uniforms.uMask.value=rtMask.texture;waterMat.uniforms.uB1.value=rtB.texture;waterMat.uniforms.uB2.value=rtD.texture;
+
+function shapeGeo(pts){const s=new THREE.Shape();s.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)s.lineTo(pts[i][0],pts[i][1]);const g=new THREE.ShapeGeometry(s);g.rotateX(Math.PI/2);return g;}
+function curve(p0,c,p1,n){const o=[];for(let i=0;i<=n;i++){const t=i/n,a=(1-t)*(1-t),b=2*(1-t)*t,d=t*t;o.push([a*p0[0]+b*c[0]+d*p1[0],a*p0[1]+b*c[1]+d*p1[1]]);}return o;}
+// local frame: +x forward, +z left wing, y up. ~0.5 wingspan
+// Real volumes so light falls on them naturally: a rounded body and gently cambered wings.
+function bez(p0,c,p1,t){const a=(1-t)*(1-t),b=2*(1-t)*t,d=t*t;return[a*p0[0]+b*c[0]+d*p1[0],a*p0[1]+b*c[1]+d*p1[1]];}
+const wingPts=[...curve([.035,0],[.09,.13],[-.07,.26],10),...curve([-.07,.26],[-.015,.12],[-.035,0],8).slice(1)];
+function wingGeo(){
+  const NU=14,NV=5,pos=[],cup=[],idx=[];
+  for(let i=0;i<=NU;i++){const u=i/NU;
+    const L=bez([.035,0],[.09,.13],[-.07,.26],u),Tr=bez([-.035,0],[-.015,.12],[-.07,.26],u);
+    for(let j=0;j<=NV;j++){const v=j/NV;
+      const x=lerp(L[0],Tr[0],v),z=lerp(L[1],Tr[1],v);
+      // airfoil camber across the chord, a slight droop toward the tip
+      const y=.006*Math.sin(Math.PI*Math.pow(v,.7))*(1-u*.7)-.012*u*u;
+      pos.push(x,y,z);
+      // "parachute" shape: the wing fills with air, cups upward, tips curl up and forward, hollow facing the front
+      const bil=Math.sin(Math.PI*v)*Math.sin(Math.PI*Math.min(1,u*1.05));
+      cup.push(x-.025*Math.sin(Math.PI*u)+.045*u*u,y+.022*bil+.03*u*u*u,z*(1-.07*u*u));}}
+  for(let i=0;i<NU;i++)for(let j=0;j<NV;j++){const a=i*(NV+1)+j,b=a+NV+1;idx.push(a,b,a+1,b,b+1,a+1);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
+  g.morphAttributes.position=[new THREE.Float32BufferAttribute(cup,3)];return g;
+}
+const WING=wingGeo();
+const TORSO=new THREE.SphereGeometry(1,18,10);TORSO.scale(.11,.021,.027);TORSO.translate(.01,0,0);
+{const P=TORSO.attributes.position;for(let i=0;i<P.count;i++){const x=P.getX(i);if(x<0){const f=Math.max(.35,1+x/.16);P.setY(i,P.getY(i)*f);P.setZ(i,P.getZ(i)*f);}else{const u=Math.min(1,x/.11),f0=Math.sqrt(Math.max(1e-4,1-u*u)),f1=Math.pow(Math.max(0,1-u**4),.25);const k=Math.min(2.2,f1/f0);P.setY(i,P.getY(i)*k);P.setZ(i,P.getZ(i)*k);P.setX(i,x*.62);}}TORSO.computeVertexNormals();}
+const HEAD=new THREE.SphereGeometry(1,12,8);HEAD.scale(.032,.021,.027);HEAD.translate(.058,.001,0);
+const BEAK=new THREE.ConeGeometry(.0072,.028,8);BEAK.rotateZ(-Math.PI/2);BEAK.translate(.098,.001,0);
+const TAIL=shapeGeo([[-.07,.012],[-.17,.035],[-.125,0],[-.17,-.035],[-.07,-.012]]);
+// birds are a little bigger on phones (touch screens)
+const IS_MOBILE=(()=>{try{return matchMedia('(pointer:coarse)').matches||Math.min(innerWidth,innerHeight)<600;}catch(e){return false;}})();
+const BIRD_S=1.1*(IS_MOBILE?1.15:1);
+function buildBird(mat){
+  const root=new THREE.Group(),body=new THREE.Group();body.scale.setScalar(BIRD_S);root.add(body);
+  body.add(new THREE.Mesh(TORSO,mat),new THREE.Mesh(HEAD,mat),new THREE.Mesh(BEAK,mat),new THREE.Mesh(TAIL,mat));
+  const wl=new THREE.Group(),wr=new THREE.Group();
+  const ml=new THREE.Mesh(WING,mat);wl.add(ml);
+  const mr=new THREE.Mesh(WING,mat);mr.scale.z=-1;wr.add(mr);
+  wl.position.set(.01,0,.022);wr.position.set(.01,0,-.022);
+  body.add(wl,wr);
+  return{root,wl,wr,ml,mr};
+}
+
+/* ================= audio ================= */
+let AC=null,master=null,muted=false;
+const PENTA=[0,2,4,7,9,12,14,16,19,21,24];
+function fall(b,dt,big){
+  // on a long way down (toward the water) the bird gathers speed, up to twice as fast;
+  // small moves down keep the same pace as going up
+  if(big&&b.vy<-.35)b.boost=Math.min(2,(b.boost||1)+dt*2.2);else b.boost=lerp(b.boost||1,1,1-Math.exp(-dt*6));
+  return b.vy*dt*(b.vy<0?b.boost:1);
+}
+// real seagull recordings (CC0, "Solo Seagull Sound Effects" on OpenGameArt), heard far away
+let GULLS=null;
+function loadGulls(){
+  Promise.all(['gull_2.mp3','gull_3.mp3'].map(u=>fetch(u).then(r=>r.arrayBuffer()).then(b=>new Promise((ok,ko)=>AC.decodeAudioData(b,ok,ko)))))
+    .then(list=>{GULLS=list;}).catch(()=>{});
+}
+function playGull(){
+  if(!AC||muted||!GULLS)return;
+  const p=AC.createStereoPanner?AC.createStereoPanner():null,pan=rand(-.6,.6);
+  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=rand(4500,7000);
+  const g=AC.createGain();g.gain.value=rand(.32,.45);
+  lp.connect(g);
+  if(p){p.pan.value=pan;g.connect(p);p.connect(master);p.connect(verb);}else{g.connect(master);g.connect(verb);}
+  // one call, sometimes answered by a second one a moment later
+  const calls=Math.random()<.45?2:1;let t=AC.currentTime+.05;
+  for(let i=0;i<calls;i++){
+    const s=AC.createBufferSource();s.buffer=GULLS[Math.floor(Math.random()*GULLS.length)];
+    s.playbackRate.value=rand(.9,1.07);s.connect(lp);s.start(t);
+    t+=s.buffer.duration/s.playbackRate.value+rand(.4,1.4);
+  }
+}
+let verb=null,amb=null,nextWave=0,nextNote=0,nextGull=0;
+let keepAlive=null;
+function silentWav(){
+  const sr=8000,n=sr/2,b=new ArrayBuffer(44+n*2),v=new DataView(b);
+  const w=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+}
+function unlockAudio(){
+  if(!AC)return;
+  try{if(AC.state!=='running')AC.resume();}catch(e){}
+  try{
+    // an inaudible buffer played inside the tap wakes Web Audio on iOS
+    const b=AC.createBuffer(1,1,22050),src=AC.createBufferSource();src.buffer=b;src.connect(AC.destination);src.start(0);
+  }catch(e){}
+  try{
+    if(!keepAlive){keepAlive=document.createElement('audio');keepAlive.src=silentWav();keepAlive.loop=true;keepAlive.setAttribute('playsinline','');keepAlive.volume=.01;}
+    const p=keepAlive.play();if(p&&p.catch)p.catch(()=>{});
+  }catch(e){}
+}
+// any later tap also retries, in case the first one was refused
+['pointerdown','touchend','keydown'].forEach(n=>addEventListener(n,()=>{if(AC&&AC.state!=='running')unlockAudio();},{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC)unlockAudio();});
+function initAudio(){
+  if(AC)return;
+  try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});}catch(e){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e2){return;}}
+  unlockAudio();
+  master=AC.createGain();master.gain.value=0;master.connect(AC.destination);
+  master.gain.linearRampToValueAtTime(.8,AC.currentTime+4);
+  // a soft, long hall for everything far away
+  const L=AC.sampleRate*4.5,ir=AC.createBuffer(2,L,AC.sampleRate);
+  for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<L;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/L,3.2);}
+  verb=AC.createConvolver();verb.buffer=ir;const vg=AC.createGain();vg.gain.value=.55;verb.connect(vg).connect(master);
+  // waves: brown noise through a breathing low-pass, plus a faint foam hiss
+  const n=AC.sampleRate*6,buf=AC.createBuffer(2,n,AC.sampleRate);
+  for(let c=0;c<2;c++){const d=buf.getChannelData(c);let b=0;for(let i=0;i<n;i++){b=b*.992+(Math.random()*2-1)*.04;d[i]=b*.9;}}
+  const src=AC.createBufferSource();src.buffer=buf;src.loop=true;
+  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;lp.Q.value=.3;
+  const wg=AC.createGain();wg.gain.value=.08;
+  src.connect(lp).connect(wg).connect(master);
+  const hiss=AC.createBufferSource();hiss.buffer=buf;hiss.loop=true;hiss.playbackRate.value=1.9;
+  const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=2600;bp.Q.value=.5;
+  const hg=AC.createGain();hg.gain.value=0;hiss.connect(bp).connect(hg).connect(master);
+  src.start();hiss.start();
+  amb={lp,wg,hg};
+  // a very quiet bed of warm harmony underneath
+  [146.83,220,293.66,369.99].forEach((f,i)=>{
+    const o=AC.createOscillator(),g=AC.createGain(),l=AC.createOscillator(),lg=AC.createGain();
+    o.frequency.value=f;g.gain.value=.008;l.frequency.value=.04+i*.023;lg.gain.value=.006;
+    l.connect(lg).connect(g.gain);o.connect(g);g.connect(master);g.connect(verb);o.start();l.start();
+  });
+  loadGulls();
+  const t=AC.currentTime;nextWave=t+.5;nextNote=t+2.5;nextGull=t+rand(4,7);
+}
+function wave(t){
+  // one slow swell rolling in and drawing back
+  const up=rand(2.2,3.4),down=rand(3.5,5),peak=rand(.17,.28);
+  amb.wg.gain.cancelScheduledValues(t);amb.wg.gain.setValueAtTime(amb.wg.gain.value,t);
+  amb.wg.gain.linearRampToValueAtTime(peak,t+up);amb.wg.gain.linearRampToValueAtTime(.06,t+up+down);
+  amb.lp.frequency.cancelScheduledValues(t);amb.lp.frequency.setValueAtTime(amb.lp.frequency.value,t);
+  amb.lp.frequency.linearRampToValueAtTime(rand(800,1100),t+up);amb.lp.frequency.linearRampToValueAtTime(380,t+up+down);
+  amb.hg.gain.cancelScheduledValues(t);amb.hg.gain.setValueAtTime(0,t+up*.8);
+  amb.hg.gain.linearRampToValueAtTime(.022,t+up+.3);amb.hg.gain.linearRampToValueAtTime(0,t+up+2.2);
+  return up+down-rand(.5,1.5);
+}
+const SCALE=[587.33,659.25,739.99,880,987.77,1174.66,1318.5];
+function note(t,f,vol){
+  const o=AC.createOscillator(),o2=AC.createOscillator(),g=AC.createGain();
+  o.type='sine';o2.type='triangle';o.frequency.value=f;o2.frequency.value=f*2.003;
+  const g2=AC.createGain();g2.gain.value=.12;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.06);g.gain.exponentialRampToValueAtTime(.0001,t+3.8);
+  o.connect(g);o2.connect(g2).connect(g);g.connect(master);g.connect(verb);
+  o.start(t);o2.start(t);o.stop(t+4);o2.stop(t+4);
+}
+function gull(t){
+  // a distant seagull: a few falling "kyow" calls, far away in the hall
+  const p=AC.createStereoPanner?AC.createStereoPanner():null,out=AC.createGain();out.gain.value=1;
+  if(p){p.pan.value=rand(-.8,.8);out.connect(p).connect(verb);p.connect(master);}else{out.connect(verb);}
+  const calls=Math.floor(rand(2,5)),base=rand(1050,1350),dist=rand(.006,.012);
+  for(let k=0;k<calls;k++){
+    const s=t+k*rand(.28,.42),d=rand(.22,.34);
+    const o=AC.createOscillator(),bp=AC.createBiquadFilter(),g=AC.createGain(),vib=AC.createOscillator(),vg=AC.createGain();
+    o.type='sawtooth';bp.type='bandpass';bp.frequency.value=base*1.3;bp.Q.value=2.5;
+    o.frequency.setValueAtTime(base*1.15,s);o.frequency.linearRampToValueAtTime(base*1.32,s+d*.25);o.frequency.exponentialRampToValueAtTime(base*.78,s+d);
+    vib.frequency.value=rand(28,36);vg.gain.value=base*.02;vib.connect(vg).connect(o.frequency);
+    g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(dist*(k===0?1:.8),s+.03);g.gain.exponentialRampToValueAtTime(.0001,s+d);
+    o.connect(bp).connect(g).connect(out);
+    o.start(s);vib.start(s);o.stop(s+d+.05);vib.stop(s+d+.05);
+  }
+}
+function audioTick(){
+  if(!AC||!amb)return;
+  const t=AC.currentTime;
+  if(t>=nextWave)nextWave=t+wave(t);
+  if(t>=nextNote){
+    const i=Math.floor(Math.random()*SCALE.length);
+    note(t+.02,SCALE[i],.035);
+    if(Math.random()<.35)note(t+rand(.35,.7),SCALE[Math.max(0,i-2)],.025);
+    nextNote=t+rand(2.8,6.5);
+  }
+  if(GULLS&&t>=nextGull){playGull();nextGull=t+rand(9,20);}
+}
+function chime(step){
+  if(!AC||muted)return;
+  const t=AC.currentTime,f=293.66*Math.pow(2,PENTA[step%PENTA.length]/12);
+  [1,2.01].forEach((m,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f*m;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(i?.03:.12,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+(i?1.6:3.2));
+    o.connect(g).connect(master);o.start(t);o.stop(t+3.3);});
+}
+let noiseBuf=null,lastWhoosh=0;
+function whoosh(){
+  if(!AC||muted)return;
+  const t=AC.currentTime;if(t-lastWhoosh<.6)return;lastWhoosh=t;
+  if(!noiseBuf){const n=AC.sampleRate*.6;noiseBuf=AC.createBuffer(1,n,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;}
+  const src=AC.createBufferSource();src.buffer=noiseBuf;
+  const bp=AC.createBiquadFilter();bp.type='bandpass';bp.Q.value=1.3;
+  bp.frequency.setValueAtTime(450,t);bp.frequency.exponentialRampToValueAtTime(2300,t+.32);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.13,t+.07);g.gain.exponentialRampToValueAtTime(.0001,t+.5);
+  src.connect(bp).connect(g);g.connect(master);if(verb)g.connect(verb);src.start(t);src.stop(t+.55);
+  const o=AC.createOscillator(),og=AC.createGain();o.frequency.value=SCALE[5]||1174.66;
+  og.gain.setValueAtTime(0,t+.04);og.gain.linearRampToValueAtTime(.03,t+.06);og.gain.exponentialRampToValueAtTime(.0001,t+1.4);
+  o.connect(og);og.connect(master);if(verb)og.connect(verb);o.start(t+.04);o.stop(t+1.5);
+}
+function waterSnd(vol,pan,down){
+  if(!AC||muted||vol<.02)return;
+  if(!noiseBuf){const n=AC.sampleRate*.6;noiseBuf=AC.createBuffer(1,n,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;}
+  const t=AC.currentTime+.005,out=AC.createGain();out.gain.value=vol;
+  const p=AC.createStereoPanner?AC.createStereoPanner():null;
+  if(p){p.pan.value=clamp(pan,-1,1);out.connect(p);p.connect(master);if(verb)p.connect(verb);}else{out.connect(master);}
+  // the bubble that rings as something breaks the surface: a short rising whistle
+  const bub=(at,f0,len,lv)=>{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';
+    o.frequency.setValueAtTime(f0,at);o.frequency.exponentialRampToValueAtTime(f0*rand(1.8,2.6),at+len);
+    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(lv,at+.004);g.gain.exponentialRampToValueAtTime(.0001,at+len);
+    o.connect(g).connect(out);o.start(at);o.stop(at+len+.02);};
+  // the splash: a burst of bright noise
+  const spray=(at,len,lv,fc)=>{const s=AC.createBufferSource();s.buffer=noiseBuf;s.playbackRate.value=rand(.8,1.2);
+    const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.setValueAtTime(fc,at);bp.frequency.exponentialRampToValueAtTime(fc*.45,at+len);bp.Q.value=.7;
+    const hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=500;
+    const g=AC.createGain();g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(lv,at+.006);g.gain.exponentialRampToValueAtTime(.0001,at+len);
+    s.connect(bp).connect(hp).connect(g).connect(out);s.start(at,rand(0,.2));s.stop(at+len+.05);};
+  if(down){
+    spray(t,rand(.28,.42),.22,rand(2400,3200));
+    bub(t+.012,rand(520,820),.09,.16);
+    const th=AC.createOscillator(),tg=AC.createGain();th.frequency.setValueAtTime(170,t);th.frequency.exponentialRampToValueAtTime(70,t+.09);
+    tg.gain.setValueAtTime(.12,t);tg.gain.exponentialRampToValueAtTime(.0001,t+.12);th.connect(tg).connect(out);th.start(t);th.stop(t+.14);
+    const k=Math.floor(rand(2,5));for(let i=0;i<k;i++){const at=t+rand(.12,.45);bub(at,rand(1100,2200),rand(.04,.07),rand(.035,.07));}
+  }else{
+    spray(t,rand(.18,.26),.12,rand(3000,3800));
+    const k=Math.floor(rand(2,4));for(let i=0;i<k;i++){const at=t+rand(.06,.35);bub(at,rand(1200,2400),rand(.035,.06),rand(.03,.06));}
+  }
+}
+function plop(vol,pan){
+  if(!AC||muted||vol<.02)return;
+  const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain(),p=AC.createStereoPanner?AC.createStereoPanner():null;
+  o.frequency.setValueAtTime(rand(520,700),t);o.frequency.exponentialRampToValueAtTime(140,t+.14);
+  g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.16*vol,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+.22);
+  let n=o.connect(g);if(p){p.pan.value=clamp(pan,-1,1);n=n.connect(p);}n.connect(master);o.start(t);o.stop(t+.25);
+}
+
+/* ================= droplets ================= */
+const NDROP=1000,dropPos=new Float32Array(NDROP*3),drops=[];
+const dropGeo=new THREE.BufferGeometry();dropGeo.setAttribute('position',new THREE.BufferAttribute(dropPos,3));
+const dropPts=new THREE.Points(dropGeo,new THREE.PointsMaterial({color:0xffffff,size:.045,transparent:true,opacity:.95,depthWrite:false,fog:false,map:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d'),r=g.createRadialGradient(16,16,0,16,16,16);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.45,'rgba(255,255,255,.85)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,32,32);return new THREE.CanvasTexture(c);})()}));
+dropPts.frustumCulled=false;dropPts.renderOrder=2;scene.add(dropPts);
+for(let i=0;i<NDROP;i++){drops.push({life:0});dropPos[i*3+1]=-9;}
+let dropI=0;
+function splash(x,z,n){
+  // a crown of drops thrown outward, and a few flung straight up from the centre
+  for(let k=0;k<n;k++){const p=drops[dropI];dropI=(dropI+1)%NDROP;const a=rand(0,Math.PI*2);
+    const col=k<n*.35,s=col?rand(.03,.18):rand(.3,.85);
+    Object.assign(p,{x:x+Math.cos(a)*rand(0,.04),y:0,z:z+Math.sin(a)*rand(0,.04),vx:Math.cos(a)*s+.25,vy:col?rand(1.5,2.6):rand(.8,1.8),vz:Math.sin(a)*s,life:1});}}
+
+/* ================= join burst ================= */
+function texCanvas(draw){const c=document.createElement('canvas');c.width=c.height=128;draw(c.getContext('2d'));const t=new THREE.CanvasTexture(c);return t;}
+const warmTex=texCanvas(g=>{const r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,252,242,1)');r.addColorStop(.14,'rgba(255,242,210,.85)');r.addColorStop(.42,'rgba(255,214,140,.32)');r.addColorStop(1,'rgba(255,200,120,0)');g.fillStyle=r;g.fillRect(0,0,128,128);});
+const dotTex=texCanvas(g=>{const r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,252,240,1)');r.addColorStop(.25,'rgba(255,245,220,.7)');r.addColorStop(1,'rgba(255,240,210,0)');g.fillStyle=r;g.fillRect(0,0,128,128);});
+const ringTex=texCanvas(g=>{const r=g.createRadialGradient(64,64,30,64,64,62);r.addColorStop(0,'rgba(255,248,230,0)');r.addColorStop(.72,'rgba(255,248,230,.85)');r.addColorStop(1,'rgba(255,248,230,0)');g.fillStyle=r;g.fillRect(0,0,128,128);});
+const NB=4,NS=26,bursts=[];
+for(let i=0;i<NB;i++){
+  const pos=new Float32Array(NS*3).fill(-9),geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const pm=new THREE.PointsMaterial({map:dotTex,size:.22,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false});
+  const pts=new THREE.Points(geo,pm);pts.frustumCulled=false;pts.renderOrder=3;scene.add(pts);
+  const ring=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTex,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));
+  ring.renderOrder=3;scene.add(ring);
+  const flash=new THREE.Sprite(new THREE.SpriteMaterial({map:warmTex,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));
+  flash.renderOrder=3;scene.add(flash);
+  bursts.push({pos,geo,pm,ring,flash,life:0,v:[]});
+}
+let burstI=0;
+// boost trail: soft golden puffs that overlap into one flowing glow, each growing as it fades
+const NTR=360;
+const trPos=new Float32Array(NTR*3).fill(-9),trAge=new Float32Array(NTR).fill(1),trSeed=new Float32Array(NTR),trail=[];
+for(let i=0;i<NTR;i++){trail.push({life:0});trSeed[i]=Math.random();}
+const trGeo=new THREE.BufferGeometry();
+trGeo.setAttribute('position',new THREE.BufferAttribute(trPos,3));trGeo.setAttribute('aAge',new THREE.BufferAttribute(trAge,1));trGeo.setAttribute('aSeed',new THREE.BufferAttribute(trSeed,1));
+const trMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+  uniforms:{uScale:{value:500}},
+  vertexShader:`attribute float aAge,aSeed;uniform float uScale;varying float vA;
+    void main(){vA=aAge;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
+      gl_PointSize=(.16+aAge*.7)*(.8+aSeed*.4)*uScale/-mv.z;}`,
+  fragmentShader:`precision highp float;varying float vA;
+    void main(){vec2 d=gl_PointCoord-.5;float r=length(d)*2.;if(r>1.)discard;
+      // pure light: a bright core inside a wide, very soft halo; only ever adds light
+      float core=exp(-r*r*9.),halo=exp(-r*r*2.6)*(1.-r);
+      float a=pow(1.-vA,1.35)*(core*.11+halo*.04);
+      vec3 c=mix(vec3(1.,.86,.55),vec3(1.,.72,.36),vA);
+      gl_FragColor=vec4(c*a,0.);}`});
+const trPts=new THREE.Points(trGeo,trMat);trPts.frustumCulled=false;trPts.renderOrder=3;scene.add(trPts);
+let trI=0,trAcc=0;
+function stepBoostFx(dt){
+  const L=leader;
+  const boosting=mode==='flock'&&L.stoop&&L.y>.02;
+  if(boosting&&!L.wasStoop)whoosh();
+  L.wasStoop=boosting;
+  trMat.uniforms.uScale.value=renderer.domElement.height*.5/Math.tan(camera.fov*Math.PI/360);
+  if(boosting){
+    trAcc+=dt*240;
+    const hx=Math.cos(L.a.root.rotation.z),hy=Math.sin(L.a.root.rotation.z);
+    const ex=L.x-hx*.08,ey=L.y-hy*.08,px=L.trX===undefined?ex:L.trX,py=L.trY===undefined?ey:L.trY;
+    const cnt=Math.floor(trAcc);
+    for(let c=0;c<cnt;c++){trAcc--;
+      // spread along the path flown since last frame, so the glow is continuous
+      const f=(c+Math.random())/Math.max(1,cnt);
+      const p=trail[trI];trI=(trI+1)%NTR;
+      Object.assign(p,{x:lerp(px,ex,f)+rand(-.025,.025),y:lerp(py,ey,f)+rand(-.025,.025),z:L.z+rand(-.025,.025),
+        vx:SPEED*.55-hx*rand(.05,.25),vy:-hy*rand(.05,.25)+rand(.0,.06),life:1-(1-f)*dt*1.25});
+    }
+    L.trX=ex;L.trY=ey;
+  }else{L.trX=undefined;L.trY=undefined;}
+  for(let i=0;i<NTR;i++){const p=trail[i];
+    if(p.life>0){p.life-=dt*1.25;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=1-dt*1.5;p.vy*=1-dt*1.5;}
+    const on=p.life>0;
+    trPos[i*3]=p.x||0;trPos[i*3+1]=on?p.y:-9;trPos[i*3+2]=p.z||0;trAge[i]=on?1-p.life:1;
+  }
+  trGeo.attributes.position.needsUpdate=true;trGeo.attributes.aAge.needsUpdate=true;
+}
+const sunTex=texCanvas(g=>{const r=g.createRadialGradient(64,64,0,64,64,64);
+  r.addColorStop(0,'rgba(255,253,246,1)');r.addColorStop(.26,'rgba(255,251,238,1)');r.addColorStop(.33,'rgba(255,238,205,.55)');
+  r.addColorStop(.55,'rgba(255,226,180,.18)');r.addColorStop(1,'rgba(255,220,170,0)');g.fillStyle=r;g.fillRect(0,0,128,128);});
+const sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:sunTex,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));
+sunSpr.renderOrder=4;scene.add(sunSpr);
+const sunMir=new THREE.Sprite(new THREE.SpriteMaterial({map:sunTex,color:0xff0000,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));
+mirScene.add(sunMir);
+const haloSpr=[];
+function birdHalo(b){if(!b.halo){b.halo=new THREE.Sprite(new THREE.SpriteMaterial({map:warmTex,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));b.halo.renderOrder=3;scene.add(b.halo);}return b.halo;}
+function burst(b){
+  const B=bursts[burstI];burstI=(burstI+1)%NB;B.life=1;B.v=[];B.bird=b;
+  for(let i=0;i<NS;i++){
+    const u=rand(-1,1),a=rand(0,Math.PI*2),r=Math.sqrt(1-u*u),sp=rand(.7,1.7);
+    B.v.push([Math.cos(a)*r*sp,u*sp*.8+.2,Math.sin(a)*r*sp*.6]);
+    B.pos[i*3]=b.x;B.pos[i*3+1]=b.y;B.pos[i*3+2]=b.z;
+  }
+}
+function stepBursts(dt){
+  for(const B of bursts){
+    if(B.life<=0)continue;
+    B.life=Math.max(0,B.life-dt*.85);const e=1-B.life;
+    for(let i=0;i<NS;i++){const v=B.v[i];v[0]*=1-dt*1.8;v[1]=v[1]*(1-dt*1.8)-dt*.3;v[2]*=1-dt*1.8;
+      B.pos[i*3]+=(v[0]+SPEED*.85)*dt;B.pos[i*3+1]+=v[1]*dt;B.pos[i*3+2]+=v[2]*dt;}
+    B.geo.attributes.position.needsUpdate=true;
+    B.pm.opacity=0;B.pm.size=.22*(.6+B.life*.6);
+    const b=B.bird;
+    B.ring.position.set(b.x,Math.max(b.y,.05),b.z);B.ring.scale.setScalar(.15+smooth(e)*1.7);B.ring.material.opacity=0;
+    B.flash.position.copy(B.ring.position);B.flash.scale.setScalar(.55+smooth(Math.min(1,e*2))*.35);B.flash.material.opacity=Math.max(0,1-e*1.5);
+  }
+}
+/* ================= ripples ================= */
+let ripI=0,T=0;
+function addRipple(x,z,amp){let k=0,old=-1;for(let i=0;i<MAXR;i++){const a=T-ripU[i].z;if(a>old){old=a;k=i;}}ripU[k].set(x,z,T,amp);}
+
+/* ================= birds ================= */
+const SPEED=2.4;
+const P=()=>({f:[rand(.17,.33),rand(.41,.7),rand(.8,1.3)],p:[rand(0,6),rand(0,6),rand(0,6)]});
+function wob(o,t){return .6*Math.sin(t*o.f[0]+o.p[0])+.3*Math.sin(t*o.f[1]+o.p[1])+.1*Math.sin(t*o.f[2]+o.p[2]);}
+function Bird(x,y,z){
+  const b={x,y,z,bx:x,wx:P(),wy:P(),wz:P(),ax:rand(.12,.3),ay:rand(.07,.16),az:rand(.06,.16),
+    k:rand(2.6,6),lag:rand(.06,.55),swoopT:rand(4,10),swoop:0,vz:0,vy:0,vx:SPEED,flap:rand(0,6),beat:0,glideT:rand(0,1),gliding:false,state:'free',
+    a:null,slot:0,lag:0,joinT:0,base:y,amp:rand(.25,.85),ph:rand(0,6),phs:rand(.35,.6),wob:rand(0,9),pulse:0};
+  b.am=birdMat.clone();b.am.transparent=true;b.a=buildBird(b.am);
+  // the part of the bird already under the surface, seen through the water
+  b.um=new THREE.MeshBasicMaterial({morphTargets:true,color:0x22303d,transparent:true,opacity:0,depthWrite:false,depthTest:false,side:THREE.DoubleSide,clippingPlanes:[below],fog:false});
+  b.u=buildBird(b.um);b.u.root.renderOrder=1;
+  b.mm=mirMat.clone();b.m=buildBird(b.mm);
+  // the bird itself as light (same look as its reflection), used when the circle lights up
+  b.mmu=mirMat.clone();b.mmu.clippingPlanes=[above];b.mu=buildBird(b.mmu);b.mu.root.visible=false;
+  const mg=new THREE.Group();mg.scale.y=-1;mg.add(b.m.root);b.mg=mg;
+  b.m.root.scale.setScalar(REFL_SCALE());
+  scene.add(b.a.root,b.u.root);mirScene.add(mg,b.mu.root);return b;
+}
+function removeBird(b){scene.remove(b.a.root,b.u.root);mirScene.remove(b.mg,b.mu.root);}
+
+const leader=Bird(0,1.0,0);leader.state='lead';
+const flock=[leader],free=[];
+let targetY=1.0;
+
+function skim(b,dt){
+  if(b.y>0&&b.y<.13&&b.state!=='free'){
+    b.skimT=(b.skimT||0)-dt;
+    if(b.skimT<=0){
+      b.skimT=.07;
+      addRipple(b.x-.02,b.z,.32*(1-b.y/.13)+.08);
+      if(Math.random()<.6)splash(b.x,b.z,3);
+      if(b===leader&&Math.random()<.25)waterSnd(.25,0,false);
+    }
+  }
+}
+function crossWater(b,py){
+  if(mode==='spin'&&!b.lit&&py<=0&&b.y>0&&spinT>1.5&&b.state!=='free'){b.lit=true;b.litT=0;}
+  if(mode==='spin'&&spinDone>.02)return;
+  skim(b,1/60);
+  if((py>0)!==(b.y>0)){
+    const down=b.y<=0;
+    addRipple(b.x,b.z,(down?1:.7)*(b.ringing?.55:1)/Math.max(1,spinMul*.7));splash(b.x,b.z,Math.round((down?52:26)*(b.ringing?.6:1)/Math.max(1,spinMul*.5)));
+    const dx=b.x-camX;if(Math.abs(dx)<6&&spinMul<3)waterSnd((b===leader?1:b.state==='follow'?.55:.35)*(b.ringing?.6:1),dx/5,down);
+  }
+}
+
+function animWings(b,dt){
+  // how much the bird is committing to a dive (0 = cruising, 1 = wings tucked, nose down)
+  const want=b===leader&&!b.ringing?(b.stoop?1:0):clamp((-b.vy-.55)/1.3,0,1)*(b.y<2?1:.6)*clamp(((b.boost||1)-1)*3+(b.ringing?1:0),0,1);
+  const glideW=!b.ringing&&(b===leader?leader.glideB:b.state==='follow'&&leader.glideB)?1:0;
+  b.gl=lerp(b.gl||0,glideW,1-Math.exp(-dt*4));const gl=smooth(clamp(b.gl,0,1));
+  b.dv=lerp(b.dv||0,want,1-Math.exp(-dt*(want>(b.dv||0)?7:3.5)));
+  const dv=smooth(clamp(b.dv,0,1));
+  b.glideT-=dt;
+  if(b.glideT<=0){b.gliding=!b.gliding;b.glideT=b.gliding?rand(.5,1.3):rand(.35,.8);}
+  const climbing=b.vy>.25;
+  const flapping=(!b.gliding||climbing)&&dv<.3&&gl<.3;
+  b.beat=lerp(b.beat,flapping?1:0,1-Math.exp(-dt*10));
+  b.flap+=dt*(climbing?30:24);
+  const ang=lerp(lerp(Math.sin(b.flap)*.75*b.beat+.06*(1-b.beat),-.15,gl),.32,dv);
+  const sweep=lerp(lerp(.08+.1*(1-b.beat),.12,gl),-1.12,dv);
+  const rb=b.ringing?smooth(b.rb||0):0;
+  const cruisePitch=lerp(clamp(b.vy*.3,-.6,.5),clamp(Math.atan2(b.vy,Math.max(b.vx,.3)),-1.1,1.1),rb);
+  const stoopPitch=b===leader&&!b.ringing?clamp(Math.atan2(b.vyE||b.vy,Math.max(b.vx,.3)),-1.45,1.2):Math.min(cruisePitch,-1.3);
+  const pitch=lerp(cruisePitch+.2*gl,stoopPitch,dv);
+  const roll=Math.sin(T*.9+b.wob)*.12*(1-dv)*(1-rb);
+  {
+    // underwater: lifted a little (refraction), wobbling, bluish, fading as it goes deeper
+    const d=Math.max(0,-b.y);
+    b.um.opacity=0;   // underwater the bird is simply gone (the see-through version is switched off)
+    b.u.root.visible=b.um.opacity>.01;
+    const w=Math.sin(T*9+b.wob)*.012,w2=Math.sin(T*7.3+b.wob*2)*.06;
+    b.u.root.position.set(b.x+w,b.y*.72,b.z);
+    b.u.root.scale.set(1+w2,1,1-w2*.6);
+  }
+  for(const r of[b.a,b.m,b.u,b.mu]){
+    r.wl.rotation.set(ang,sweep,0);r.wr.rotation.set(-ang,-sweep,0);
+    // wind filling the open wings, with a little flutter
+    const billow=gl*(.85+.15*Math.sin(T*13+b.wob))*(1-dv);
+    r.ml.morphTargetInfluences[0]=billow;r.mr.morphTargetInfluences[0]=billow;
+    if(r!==b.u)r.root.position.set(b.x,b.y,b.z);
+    if(r===b.m&&mode==='sun'&&b.state!=='free'){
+      // the reflection slides from the true mirror image toward the sun's reflection
+      const w=smooth(clamp(modeT/1.6,0,1)),K=GATHER_K;
+      const qx=GATHER_M.x+(b.x-GATHER.x)*K,qy=Math.min(-.06,GATHER_M.y-Math.abs(b.y-GATHER.y)*.5),qz=GATHER_M.z+(b.y-GATHER.y)*K*2.;
+      r.root.position.set(lerp(b.x,qx,w),-lerp(-b.y,qy,w),lerp(b.z,qz,w));
+      r.root.scale.setScalar(lerp(1.12,1.12*K,w));
+    }
+    if(r===b.mu)r.root.scale.setScalar(1.12);
+    if(r===b.m&&!(mode==='sun'&&b.state!=='free'))r.root.scale.setScalar(REFL_SCALE()+(b.pulse||0)*1.1*(1-waterMat.uniforms.uMirror.value));
+    r.root.rotation.set(roll,0,pitch,'XYZ');
+  }
+}
+
+function slot(k){const a=k*2.39996+.7,r=.3*Math.sqrt(k)+.16;return{dx:Math.cos(a)*r*1.25-.1*Math.sqrt(k),dz:0,dy:Math.sin(a)*r*.75};}
+
+const hist=[];
+function yAt(t){for(let i=hist.length-1;i>=0;i--)if(hist[i].t<=t)return hist[i].y;return hist.length?hist[0].y:leader.y;}
+
+let camX=0,started=false,spawnT=2,joined=0;
+function spawnFree(){
+  const still=mode!=='flock';
+  const b=Bird(still?camX-rand(8.5,10):camX+rand(8.5,10.5),rand(.75,1.9),0);b.bx=b.x;b.amp=Math.min(b.amp,b.y-.4);
+  b.base=b.y;b.vx=still?rand(1.1,1.5):SPEED*rand(.45,.62);free.push(b);
+}
+
+/* ================= input ================= */
+let ptrY=null,ptrX=null,ptrTouch=false,keys={};
+const pv=new THREE.Vector3();
+function screenYAt(y){pv.set(leader.x,y,leader.z).project(camera);return .5-pv.y*.5;}
+function screenXAt(x,y,z){pv.set(x,y,z).project(camera);return pv.x*.5+.5;}
+function xForScreen(sx,y,z,base){let lo=-6,hi=6;for(let i=0;i<20;i++){const m=(lo+hi)/2;if(screenXAt(base+m,y,z)<sx)lo=m;else hi=m;}return (lo+hi)/2;}
+const pa=new THREE.Vector3(),pb=new THREE.Vector3();
+function scrDist(a,b){pa.set(a.x,Math.max(a.y,0),a.z).project(camera);pb.set(b.x,Math.max(b.y,0),b.z).project(camera);
+  return Math.hypot((pa.x-pb.x)*.5*innerWidth/innerHeight,(pa.y-pb.y)*.5);}
+function altForScreen(sy){let lo=0,hi=5;if(screenYAt(hi)>sy)return hi;if(screenYAt(0)<sy)return 0;
+  for(let i=0;i<18;i++){const m=(lo+hi)/2;if(screenYAt(m)>sy)lo=m;else hi=m;}return (lo+hi)/2;}
+const cvs=renderer.domElement;
+cvs.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons){ptrY=e.clientY/innerHeight;ptrX=e.clientX/innerWidth;ptrTouch=e.pointerType!=='mouse';}});
+cvs.addEventListener('pointerdown',e=>{ptrY=e.clientY/innerHeight;ptrX=e.clientX/innerWidth;ptrTouch=e.pointerType!=='mouse';});
+addEventListener('keydown',e=>{keys[e.code]=true;if(/Arrow/.test(e.code))e.preventDefault();});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('blur',()=>keys={});
+
+const intro=document.getElementById('intro'),hud=document.getElementById('hud'),whisper=document.getElementById('whisper'),muteBtn=document.getElementById('mute');
+let sayQ=[],sayBusy=false;
+function say(t,title){sayQ.push({t,title});if(!sayBusy)nextSay();}
+function nextSay(){
+  const it=sayQ.shift();if(!it){sayBusy=false;return;}
+  sayBusy=true;whisper.textContent='';
+  if(it.title){const b=document.createElement('b');b.textContent=it.title;whisper.appendChild(b);}
+  whisper.appendChild(document.createTextNode(it.t.replace(/ ([:;!?])/g,'\u00a0$1').replace(/ (\S+)$/,'\u00a0$1')));
+  whisper.classList.add('on');
+  const dur=Math.max(4200,it.t.length*62);
+  setTimeout(()=>{whisper.classList.remove('on');setTimeout(nextSay,2400);},dur);
+}
+function updHud(){const n=flock.length;hud.textContent=n===1?'Milo':`Milo et ${n-1}`;}
+updHud();
+// While we work on the circle and the sun, the game skips the first part (gathering 10 birds).
+// Set SKIP_TO_CIRCLE to false to bring the full game back.
+const SKIP_TO_CIRCLE=false;
+function start(){if(started)return;started=true;intro.classList.add('gone');hud.classList.add('on');
+  if(SKIP_TO_CIRCLE){skipToCircle();return;}
+}
+function skipToCircle(){
+  // nine companions already flying with the player, then straight into the circle
+  for(const b of free)removeBird(b);free.length=0;
+  for(let i=1;i<RING_AT;i++){
+    const s=slot(i),b=Bird(leader.x+s.dx,Math.max(.4,leader.y+s.dy),0);
+    b.bx=b.x;b.state='follow';b.slot=i;b.joinT=2;b.vx=SPEED;flock.push(b);
+  }
+  updHud();startRing();
+}
+document.getElementById('replay').style.display=SKIP_TO_CIRCLE?'block':'none';
+document.getElementById('replay').addEventListener('click',()=>{try{location.reload();}catch(e){}});
+const againBtn=document.getElementById('again'),endBox=document.getElementById('end');
+againBtn.addEventListener('click',e=>{e.stopPropagation();try{location.reload();}catch(err){}});
+document.getElementById('go').addEventListener('click',()=>{initAudio();unlockAudio();start();});
+const reflBtn={textContent:'',addEventListener(){}};mirrorMode=true;
+function setRefl(v){mirrorMode=v;reflBtn.textContent=v?'reflet : miroir':'reflet : lumière';try{localStorage.setItem('martinets-reflet',v?'miroir':'lumiere');}catch(e){}}
+setRefl(mirrorMode);
+reflBtn.addEventListener('click',e=>{e.stopPropagation();setRefl(!mirrorMode);});
+muteBtn.addEventListener('click',()=>{initAudio();muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.8,AC.currentTime,.2);muteBtn.textContent=muted?'silence':'son';});
+const LINES={
+  2:['Maman','D’abord, maman. Une présence aimante, là dès les premiers jours.'],
+  3:['Papa','Puis papa, avec sa façon bien à lui de prendre soin, d’encourager et de faire rire.'],
+  4:['Les grands-parents','Les grands-parents aussi attendaient cette rencontre. Eux aussi avaient déjà tant d’amour à donner.'],
+  5:['La famille','Autour, toute une famille, avec ses bras ouverts et ses façons bien à elle d’être présente.'],
+  6:['Un premier ami','Puis vient le premier ami : quelqu’un avec qui partager des jeux, des secrets et des fous rires.'],
+  7:['Les amis','Avec le temps, certains amis restent. Ils finissent par faire partie de la famille, même sans en porter le nom.'],
+  8:['L’amour','Et peut-être qu’un jour, on rencontrera quelqu’un qu’on aimera et qui choisira d’avancer à nos côtés.'],
+  9:['Sa propre famille','Peut-être qu’à son tour, on construira une famille, à sa façon.'],
+  10:['Les rencontres à venir','Et la vie continue. D’autres personnes entreront dans notre histoire, parfois pour longtemps, parfois pour un bout de chemin.']};
+const RING_AT=10;
+
+/* ================= update ================= */
+let mode='flock',modeT=0,ringR=1.7,ringZ=0,ringOX=0,ringOXT=0;
+leader.ox=0;let oxT=0;
+const smooth=t=>t*t*(3-2*t);
+function ringCX(){return leader.bx+.7+ringOX;}
+// The circle of the film: a vertical wheel. Birds fly over the top from left to right,
+// dive in on the right, cross unseen under the water and come out on the left.
+// Their reflections draw the lower half, so birds + reflections make one perfect circle.
+const RING_T=6.5,RING_FA=.5;   // seconds per turn, share of the turn spent in the air
+let ringPh=0,ringRs=1.7,ringSY=1,cruise=SPEED;
+function ringTheta(p){p=((p%1)+1)%1;return p<RING_FA?Math.PI*p/RING_FA:Math.PI+Math.PI*(p-RING_FA)/(1-RING_FA);}
+function ringPos(b){
+  const th=ringTheta(b.pOff+ringPh),cx=ringCX();
+  return[cx-Math.cos(th)*ringRs,Math.sin(th)*ringRs*ringSY,ringZ];
+}
+function spreadRing(){
+  // keep the current order around the wheel, spread evenly
+  const n=flock.length;
+  const o=flock.slice().sort((a,b)=>(((a.pOff+ringPh)%1+1)%1)-(((b.pOff+ringPh)%1+1)%1));
+  const base=o[0].pOff;
+  o.forEach((b,i)=>{b.pOff=base+i/n;});
+}
+function startRing(){
+  mode='gather';modeT=0;ringZ=0;ringOX=ringOXT=clamp(leader.ox-.7,-2,2);ringOXT=0;
+  ringPh=0;ringRs=ringR=2.125;
+  const n=flock.length,o=flock.slice().sort((a,b)=>a.x-b.x);
+  // left-most bird near the left water point, the middle one at the top
+  o.forEach((b,i)=>{b.pOff=RING_FA/2+(i-(n-1)/2)/n;b.gd=rand(0,.6)+Math.abs(i-(n-1)/2)*.1;if(b.vx===undefined)b.vx=SPEED;b.vz=b.vz||0;b.joinT=0;b.rb=0;b.ptx=undefined;b.vy=b.vy||0;});
+  leader.stoop=false;leader.glideB=false;
+  say('Au fil du temps, on trouve les siens.');
+}
+const SUN_H=1.55,SUNF=new THREE.Vector3(),GATHER=new THREE.Vector3(),GATHER_M=new THREE.Vector3();let GATHER_K=1;
+let sunAmt=0,sunSaid=false;
+function startSun(){
+  mode='sun';modeT=0;
+  // a loose cluster like a handful of lights, then it tightens into one
+  const cx=ringCX(),cp=camera.position,FAR=320;
+  // where the sun will sit: far away, just above the horizon...
+  SUNF.set(cx,cp.y+(FAR+cp.z-ringZ)*Math.tan(4.5*Math.PI/180),ringZ-FAR);
+  // ...and the point at the flock's depth that lines up with it on screen
+  const t=(cp.z-ringZ)/(cp.z-SUNF.z);
+  GATHER.set(cx,cp.y+(SUNF.y-cp.y)*t,ringZ);
+  // the same for the reflections: they gather where the sun's reflection starts, under the horizon
+  // (placed further out on the water, along the same line of sight, so it stays below the surface)
+  const tq=(cp.y+.25)/(cp.y+SUNF.y);
+  GATHER_M.set(cx,cp.y+(-SUNF.y-cp.y)*tq,cp.z+(SUNF.z-cp.z)*tq);
+  GATHER_K=Math.hypot(GATHER_M.y-cp.y,GATHER_M.z-cp.z)/Math.hypot(GATHER.y-cp.y,GATHER.z-cp.z);
+  flock.forEach(b=>{b.cOff=[b.x-cx,b.y-GATHER.y];b.joinT=0;});
+  say('Ils se rassemblent.');
+  if(AC&&!muted){const t=AC.currentTime;[0,2,4].forEach((k,j)=>note(t+.2+j*.45,SCALE[k],.03));}
+}
+function sunStep(b,dt){
+  const cx=ringCX(),shrink=1-smooth(clamp(modeT/4.2,0,1));
+  const tx=cx+b.cOff[0]*shrink,ty=GATHER.y+b.cOff[1]*shrink,tz=ringZ,py=b.y;
+  b.joinT+=dt;
+  const k=4.5,c=2*k*.9;
+  b.vx+=((tx-b.x)*k*k-b.vx*c)*dt;b.vy+=((ty-b.y)*k*k-b.vy*c)*dt;b.vz+=((tz-b.z)*k*k-b.vz*c)*dt;
+  b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+  b.ringing=true;b.rb=Math.min(1,(b.rb||0)+dt/1.4);
+  crossWater(b,py);animWings(b,dt);
+  b.pulse=Math.max(0,(b.pulse||0)-dt*.6);
+}
+function sunTick(dt){
+  const cx=ringCX();
+  sunAmt=smooth(clamp((modeT-2.4)/2.2,0,1));
+  const s=(.42+.22*sunAmt)*(1+.015*Math.sin(T*1.3));
+  const cp=camera.position,sx=SUNF.x,sy=SUNF.y,sz=SUNF.z;
+  const k=Math.hypot(sy-cp.y,sz-cp.z)/Math.hypot(GATHER.y-cp.y,GATHER.z-cp.z);   // same apparent size as the gathered birds
+  sunSpr.position.set(sx,sy,sz);sunSpr.scale.setScalar(s*1.9*k);sunSpr.material.opacity=sunAmt;
+  sunMir.position.set(sx,-sy,sz);sunMir.scale.set(s*.9*k,s*1.4*k,1);sunMir.material.opacity=sunAmt*.45;
+  waterMat.uniforms.uSun.value.set(sx,sy,sz,sunAmt);
+  waterMat.uniforms.uStreak.value=0;
+  if(!sunSaid&&modeT>4.8){sunSaid=true;say('Le soleil se lève sur l\u2019eau.');hud.classList.remove('on');}
+}
+// ---- the spin: the wheel accelerates, the birds light up and blur into one glowing circle
+let spinLitSaid=false,spinMul=1,spinT=0,spinSaid=false,glowRing=null,spinDone=0,spinAllT=0,spinCloseT=0;
+function startSpin(){mode='spin';modeT=0;spinT=0;buildTrails();
+  if(AC&&!muted){const t=AC.currentTime;[0,2,4,7].forEach((k,j)=>note(t+.1+j*.5,SCALE[k%SCALE.length],.028));}}
+// every bird draws a trail of light along the wheel behind it; the trails grow until they join
+const TS=48;
+function buildTrails(){
+  const n=flock.length,mkGeo=()=>{const g=new THREE.BufferGeometry(),idx=[],uv=new Float32Array(n*TS*2*2);
+    for(let b=0;b<n;b++)for(let k=0;k<TS;k++){const o=(b*TS+k)*4;uv[o]=k/(TS-1);uv[o+1]=0;uv[o+2]=k/(TS-1);uv[o+3]=1;
+      if(k<TS-1){const a=(b*TS+k)*2;idx.push(a,a+1,a+2,a+1,a+3,a+2);}}
+    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*TS*2*3),3));
+    g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*TS*2*3),3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);return g;};
+  const core=mkGeo(),soft=mkGeo();
+  // soft-edged stroke texture (bright centre line fading to the edges): smooth and continuous
+  const tex=(()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const g=c.getContext('2d'),r=g.createLinearGradient(0,0,0,64);
+    r.addColorStop(0,'rgba(255,255,255,0)');r.addColorStop(.5,'rgba(255,255,255,1)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,4,64);return new THREE.CanvasTexture(c);})();
+  const mat=(clip,col)=>new THREE.MeshBasicMaterial({map:tex,vertexColors:true,color:col,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,side:THREE.DoubleSide,fog:false,clippingPlanes:[clip]});
+  // the arc in the air, and the very same arc mirrored in the water: one perfect circle
+  const a=new THREE.Mesh(core,mat(above,0xfff6e6)),b=new THREE.Mesh(soft,mat(above,0xffd99a));
+  const mg=new THREE.Group();mg.scale.y=-1;
+  const ma=new THREE.Mesh(core,mat(below,0xfff6e6)),mb=new THREE.Mesh(soft,mat(below,0xffd99a));mg.add(ma,mb);
+  [a,b,ma,mb].forEach(m=>{m.frustumCulled=false;m.renderOrder=4;});
+  scene.add(a,b,mg);
+  glowRing={core,soft};
+}
+function fillTrail(geo,w,bright){
+  const P=geo.attributes.position.array,C=geo.attributes.color.array,cx=ringCX(),n=flock.length;
+  flock.forEach((b,bi)=>{
+    // light laid down along the path this bird actually flew since it came out shining
+    const len=b.trailLen||0;
+    for(let k=0;k<TS;k++){
+      const f=k/(TS-1),th=ringTheta(b.pOff+ringPh-len*f);
+      const x=cx-Math.cos(th)*ringRs,y=Math.sin(th)*ringRs*ringSY;
+      let rx=-Math.cos(th),ry=Math.sin(th)*ringSY;const l=Math.hypot(rx,ry)||1;rx/=l;ry/=l;
+      // bright at the bird, fading toward the tail - until the trails meet and the circle is whole
+      // once the circle is whole, a soft brighter glow keeps travelling round it
+      const sweep=1+spinDone*(.45*Math.cos(th-T*2*Math.PI/RING_T)+.15*Math.cos(2*th+T*1.3));
+      const a=len>0?bright*(b.litA||0)*(1+.25*(1-f)*(1-spinDone))*sweep:0;
+      const o=((bi*TS+k)*2)*3;
+      P[o]=x-rx*w;P[o+1]=y-ry*w;P[o+2]=ringZ;P[o+3]=x+rx*w;P[o+4]=y+ry*w;P[o+5]=ringZ;
+      for(let q=0;q<6;q+=3){C[o+q]=a;C[o+q+1]=a;C[o+q+2]=a;}
+    }
+  });
+  geo.attributes.position.needsUpdate=true;geo.attributes.color.needsUpdate=true;
+}
+const wakeRay=new THREE.Raycaster(),wakePlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),wakeHit=new THREE.Vector3(),wakeNdc=new THREE.Vector2();
+let wakeLast=null;
+let wakeCool=0;
+function addWake(x,z,amp){let k=0,old=-1;for(let i=0;i<MAXW;i++){const a=T-wakeU[i].z;if(a>old){old=a;k=i;}}wakeU[k].set(x,z,T,amp);}
+function cursorWake(){
+  if(ptrX===null||ptrY===null)return;
+  wakeNdc.set(ptrX*2-1,-(ptrY*2-1));wakeRay.setFromCamera(wakeNdc,camera);
+  if(!wakeRay.ray.intersectPlane(wakePlane,wakeHit))return;
+  if(!wakeLast){wakeLast=wakeHit.clone();return;}
+  const d=wakeHit.distanceTo(wakeLast);
+  if(d>.6&&T-wakeCool>.18){
+    wakeCool=T;
+    addWake(wakeHit.x,wakeHit.z,.9);
+    wakeLast.copy(wakeHit);
+  }
+}
+function spinTick(dt){
+  spinT+=dt;
+  spinMul=1;                                                         // steady speed, no acceleration
+  const n=flock.length,allLit=flock.every(b=>b.lit);
+  if(allLit&&!spinAllT)spinAllT=spinT;
+  // each trail grows exactly as fast as its bird flies, and stops when it reaches the bird behind
+  let prog=1;
+  for(const b of flock){b.trailLen=b.lit?Math.min(1/n,(b.litT||0)/RING_T*spinMul):0;prog=Math.min(prog,b.trailLen*n);
+    if(b.trailLen>=1/n-1e-6)b.doneT=(b.doneT||0)+dt;
+    b.fadeA=smooth(clamp((b.doneT||0)/4.,0,1));}
+  const grow=prog,glow=1;
+  if(grow>.999&&!spinCloseT)spinCloseT=spinT;
+  spinDone=spinCloseT?smooth(clamp((spinT-spinCloseT)/3.5,0,1)):0;
+  if(glowRing){fillTrail(glowRing.core,.032,glow*.9);fillTrail(glowRing.soft,.14,glow*lerp(.36,.28,spinDone));}
+  waterMat.uniforms.uHalo.value=1-spinDone;
+}
+function ringStep(b,dt){
+  const [tx,ty,tz]=ringPos(b),py=b.y;
+  // one continuous motion: a spring that follows the moving wheel (with its velocity, so no lag)
+  // and tightens slowly, so there is never a hand-off or a jolt
+  b.joinT+=dt;
+  if(b.ptx===undefined){b.ptx=tx;b.pty=ty;b.ptz=tz;}
+  const tvx=dt>0?(tx-b.ptx)/dt:0,tvy=dt>0?(ty-b.pty)/dt:0,tvz=dt>0?(tz-b.ptz)/dt:0;
+  b.ptx=tx;b.pty=ty;b.ptz=tz;
+  const g=smooth(clamp((b.joinT-b.gd)/4.5,0,1));
+  const k=lerp(1.1,9,g),c=2*k*lerp(.75,1,g);
+  b.vx+=((tx-b.x)*k*k+(tvx-b.vx)*c)*dt;
+  b.vy+=((ty-b.y)*k*k+(tvy-b.vy)*c)*dt;
+  b.vz+=((tz-b.z)*k*k+(tvz-b.vz)*c)*dt;
+  b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+  b.ringing=true;b.rb=Math.min(1,(b.rb||0)+dt/1.4);
+  if(b.lit)b.litT+=dt;b.litA=b.lit?smooth(clamp(b.litT/.9,0,1)):0;
+  crossWater(b,py);animWings(b,dt);
+  b.pulse=Math.max(0,(b.pulse||0)-dt*.6);
+}
+const rp0=new THREE.Vector3(),rp1=new THREE.Vector3();
+function ringAspect(){
+  // stretch the wheel vertically so that, seen from the camera, it is a true circle
+  const cx=ringCX(),r=ringRs;
+  rp0.set(cx,0,ringZ).project(camera);rp1.set(cx+r,0,ringZ).project(camera);
+  const hx=Math.abs(rp1.x-rp0.x)*innerWidth;
+  rp1.set(cx,r,ringZ).project(camera);
+  const vy=Math.abs(rp1.y-rp0.y)*innerHeight;
+  return vy>1?clamp(hx/vy,.8,1.8):1;
+}
+
+function update(dt){
+  T+=dt;modeT+=dt;audioTick();
+  const L=leader;
+  if(mode==='flock'){
+  // ---- leader: only up / down
+  const py=L.y;
+  const maxY=altForScreen(.05);
+  if(started){
+    if(keys.ArrowUp||keys.KeyW)targetY+=1.6*dt;
+    if(keys.ArrowDown||keys.KeyS)targetY-=1.6*dt;
+    if(ptrY!==null&&!(keys.ArrowUp||keys.ArrowDown||keys.KeyW||keys.KeyS)){
+      // the bird goes exactly where the finger/cursor is (a little above a finger, to stay visible)
+      const sy=ptrY-(ptrTouch?.07:0),s0=screenYAt(0);
+      // the bird sits exactly at the cursor; below the water line under it (mid-screen), it dives
+      targetY=sy>=s0?-clamp((sy-s0)/.12,0,1)*.8:altForScreen(sy);
+    }
+  }else{
+    // in the intro the bird glides just above the title
+    let sy=.3;try{const r=document.querySelector('#intro h1').getBoundingClientRect();sy=Math.max(.05,(r.top-34)/innerHeight);}catch(e){}
+    targetY=altForScreen(sy)+.06*Math.sin(T*.6);
+  }
+  targetY=clamp(targetY,-.8,maxY);
+  const idleY=targetY>.15?wob(L.wy,T)*.11:0;
+  const diveIn=targetY<.05,bigDrop=diveIn||L.y-targetY>1.;
+  const dxT=oxT-L.ox,dyT=targetY-L.y;
+  // a long way to go toward the front (up, level or down), or a long drop: tuck in and shoot there
+  L.stoop=started&&((dxT>.5&&Math.hypot(dxT,dyT)>1.1)||bigDrop);
+  // target behind the bird: stop beating, open the wings and let the air slow it down
+  L.glideB=started&&!L.stoop&&dxT<-.35;
+  if(L.stoop)L.boost=Math.min(2,(L.boost||1)+dt*2.2);else L.boost=lerp(L.boost||1,1,1-Math.exp(-dt*5));
+  const want=clamp((targetY+idleY-L.y)*(diveIn?3.4:2.6),diveIn?-3.1:-2.2,1.9)*(L.y<0?.6:1);
+  L.vy=lerp(L.vy,want,1-Math.exp(-dt*5));
+  L.vyE=L.vy*(L.stoop||L.boost>1.05?L.boost:1);L.y+=L.vyE*dt;L.bx+=SPEED*dt;
+  // left / right: the bird wanders across the water under the cursor or finger
+  const oxMin=xForScreen(.08,Math.max(L.y,0),L.z,L.bx),oxMax=xForScreen(.92,Math.max(L.y,0),L.z,L.bx);
+  if(started){
+    const kx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+    if(kx)oxT+=kx*2*dt;
+    else if(ptrX!==null)oxT=xForScreen(ptrX,Math.max(L.y,0),L.z,L.bx);
+  }
+  oxT=clamp(oxT,oxMin,oxMax);
+  L.ox+=clamp((oxT-L.ox)*3.4,-2.3,1.6*(L.boost||1))*dt;
+  const nx=L.bx+L.ox+wob(L.wx,T)*.22;L.vx=dt>0?(nx-L.x)/dt:SPEED;L.x=nx;
+  L.z=0;L.vz=0;
+  crossWater(L,py);
+  animWings(L,dt);
+  hist.push({t:T,y:L.y});while(hist.length&&hist[0].t<T-5)hist.shift();
+
+  // ---- followers: a loose herd around the leader, each with its own flight
+  for(let i=1;i<flock.length;i++){
+    const b=flock[i],s=slot(b.slot);
+    b.joinT+=dt;
+    const ease=clamp(b.joinT/2,0,1);
+    const tx=L.bx+L.ox+s.dx+wob(b.wx,T)*b.ax,tz=0;
+    const kx=lerp(1.2,2.6,ease);
+    b.vx+=((tx-b.x)*kx*kx-(b.vx-SPEED)*2*kx*.75)*dt;
+    b.vz+=((tz-b.z)*kx*kx-b.vz*2*kx*.75)*dt;
+    b.x+=b.vx*dt;b.z+=b.vz*dt;
+    b.swoopT-=dt;
+    if(b.swoopT<=0){b.swoopT=rand(5,13);b.swoop=1;}
+    b.swoop=Math.max(0,b.swoop-dt*.55);
+    const lead=yAt(T-b.lag);
+    const swoop=-Math.sin(b.swoop*Math.PI)*Math.min(.75,Math.max(.25,lead*.7));
+    let ty=lead+(lead>.15?Math.max(-lead+.12,s.dy)+wob(b.wy,T)*b.ay*1.6+swoop:0);
+    if(lead<0)ty=lead*(.7+b.ay*2);
+    const pyy=b.y,k=b.k*lerp(.4,1,ease);
+    b.vy+=((ty-b.y)*k*k*.5-b.vy*Math.sqrt(k*k*.5)*1.25)*dt;
+    b.vy=clamp(b.vy,-3.4,2.1);b.y+=fall(b,dt,ty<.05||b.y-ty>1.);
+    crossWater(b,pyy);animWings(b,dt);
+    b.pulse=Math.max(0,b.pulse-dt*.8);
+  }
+  }else{
+    // ---- the circle: the player now shapes it
+    cruise=lerp(cruise,0,1-Math.exp(-dt*.9));
+    L.bx+=cruise*dt;
+    if(mode==='gather'&&modeT>6){mode='ring';modeT=0;say('Tout ce monde fait partie de nous.');}
+    // no control any more: the circle settles at the centre of the screen and turns by itself
+    ringOX+=(ringOXT-ringOX)*(1-Math.exp(-dt*.8));
+    ringPh+=dt/RING_T*spinMul;
+    ringRs+=(ringR-ringRs)*(1-Math.exp(-dt*1.6));
+    ringSY=lerp(ringSY,ringAspect(),1-Math.exp(-dt*4));
+    if(mode==='ring'&&modeT>1.9)startSpin();
+    if(mode==='spin')spinTick(dt);
+    for(const b of flock)ringStep(b,dt);
+  }
+
+  // ---- lone birds drifting ahead, sometimes kissing the water
+  spawnT-=dt;
+  if(spawnT<=0&&free.length<2&&mode==='flock'){spawnFree();spawnT=rand(8.5,11);}
+  for(let i=free.length-1;i>=0;i--){
+    const b=free[i],pyy=b.y;
+    b.ph+=dt*b.phs;
+    const ny=Math.max(.3,b.base+b.amp*Math.sin(b.ph)+.1*Math.sin(b.ph*2.7));
+    b.vy=(ny-b.y)/Math.max(dt,1e-3);b.y=ny;b.bx+=b.vx*dt;b.x=b.bx+wob(b.wx,T)*.25;b.z=0;
+    crossWater(b,pyy);animWings(b,dt);
+    if(b.x<camX-11||b.x>camX+12){removeBird(b);free.splice(i,1);continue;}
+    let join=false;
+    if(started&&mode==='flock')join=b.y>0&&L.y>0&&(scrDist(b,L)<.085||(Math.abs(b.x-L.x)<.55&&Math.abs(b.y-L.y)<.4));
+    
+    if(join){
+      free.splice(i,1);b.state='follow';b.slot=flock.length;b.joinT=0;b.pulse=1;b.vz=0;
+      flock.push(b);joined++;chime(flock.length-2);updHud();burst(b);
+      if(mode==='ring'){b.pOff=-ringPh+.1;b.joinT=0;spreadRing();for(const o of flock)o.joinT=Math.min(o.joinT,.6);}
+      else{const L=LINES[flock.length];if(L)say(L[1]);if(flock.length>=RING_AT)startRing();}
+    }
+  }
+
+  // ---- camera rides along, the water slides by; it pulls back for the circle
+  const cb=mode==='flock'?0:mode==='gather'?smooth(clamp(modeT/4.5,0,1)):1;
+  // once the circle forms, the reflections turn back into little suns
+  waterMat.uniforms.uMirror.value=mirrorMode?1-cb:0;
+  camX=lerp(camX,L.bx+.7,1-Math.exp(-dt*3));
+  const bob=Math.sin(T*.21)*.08;
+  const fx=lerp(camX,ringCX(),cb);
+  // low camera: the water under the bird sits at 35% from the bottom, the horizon in the top quarter
+  camera.position.set(fx,lerp(2.45,2.3,cb)+bob*(1-cb)*.3,lerp(7.4,ringZ+11.4,cb));
+  camera.lookAt(fx,lerp(.96,0,cb),lerp(0,ringZ,cb));
+  {const d=Math.hypot(camera.position.y-.8,camera.position.z);scene.fog.near=d-1.2;scene.fog.far=d+6.5;}
+  water.position.x=fx;water.position.z=camera.position.z-420;
+  skyDome.position.copy(camera.position);
+
+  stepBursts(dt);stepBoostFx(dt);
+  if(mode!=='flock')cursorWake();else wakeLast=null;
+  if(mode==='spin'&&spinDone>.85&&!endBox.classList.contains('on')){endBox.classList.add('on');sayQ.length=0;whisper.classList.remove('on');}
+  if(mode==='spin'){pv.set(ringCX(),ringRs*ringSY*0,ringZ).project(camera);
+    endBox.style.left=((pv.x*.5+.5)*100)+'%';endBox.style.top=((.5-pv.y*.5)*100)+'%';
+    // keep the words inside the circle
+    const cx0=pv.x;pv.set(ringCX()+ringRs,0,ringZ).project(camera);const rpx=Math.abs(pv.x-cx0)*.5*innerWidth;
+    endBox.style.width=Math.max(180,rpx*1.55)+'px';}
+  // ---- droplets
+  for(let i=0;i<NDROP;i++){const p=drops[i];
+    if(p.life>0){p.vy-=4.2*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.7;if(p.y<0)p.life=0;
+      dropPos[i*3]=p.x;dropPos[i*3+1]=p.life>0?p.y:-9;dropPos[i*3+2]=p.z;}}
+  dropGeo.attributes.position.needsUpdate=true;
+}
+
+/* ================= glows (screen space) ================= */
+function depthLook(b){
+  // farther = softer: a touch of transparency, as if slightly out of focus
+  const far=clamp(-b.z/2.4,0,1),near=clamp(b.z/2.4,0,1);
+  b.am.opacity=1;b.am.depthWrite=true;
+}
+function updateGlows(){
+  for(const b of flock.concat(free))depthLook(b);
+  for(const b of flock.concat(free)){
+    const vis=clamp((b.y+.02)/.1,0,1);
+    // the player's bird always carries a little sun; the others are plain mirror images,
+    // until the circle forms and they all light up
+    const w=1-waterMat.uniforms.uMirror.value;
+    let lv=Math.min(1,vis*(b.state==='free'?.72:b===leader?.9:.82)+b.pulse*.35);
+    if(mode==='spin'&&b.state!=='free'){
+      // the dark bird melts into light that looks exactly like its glowing reflection
+      const g=b.litA||0;
+      b.am.opacity=1-g;b.a.root.visible=g<.99;
+      const fa=b.fadeA||0;
+      b.mu.root.visible=g>0&&fa<.999;b.mmu.color.setRGB(.82*g*(1-fa),0,0);
+      lv*=1-fa;
+    }
+    b.mm.color.setRGB(lv*w,vis*(1-w),0);
+  }
+}
+
+function resize(){
+  const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);
+  camera.aspect=w/h;
+  // keep the same framing on tall phones
+  camera.fov=w/h<1?44/Math.max(.62,w/h)*.8:44;
+  camera.updateProjectionMatrix();
+  const bw=renderer.domElement.width,bh=renderer.domElement.height;
+  waterMat.uniforms.uRes.value.set(bw,bh);
+  rtMask.setSize(bw>>1,bh>>1);rtA.setSize(bw>>2,bh>>2);rtB.setSize(bw>>2,bh>>2);rtC.setSize(bw>>3,bh>>3);rtD.setSize(bw>>3,bh>>3);
+}
+addEventListener('resize',resize);resize();
+
+function render(){
+  waterMat.uniforms.uTime.value=T;
+  waterMat.uniforms.uCam.value.copy(camera.position);
+  waterMat.uniforms.uLight.value=.5+.5*Math.sin(T*.04);
+  updateGlows();
+  renderer.setClearColor(0x000000,1);
+  renderer.setRenderTarget(rtMask);renderer.clear();renderer.render(mirScene,camera);
+  blur(rtMask,rtA,1.6,0);blur(rtA,rtB,0,1.6);
+  blur(rtB,rtC,1.4,0);blur(rtC,rtD,0,1.4);
+  blur(rtD,rtC,2.6,0);blur(rtC,rtD,0,2.6);
+  renderer.setRenderTarget(null);
+  renderer.render(scene,camera);
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);render();requestAnimationFrame(loop);}
+update(0);requestAnimationFrame(loop);
+window.__game={setX:v=>{ptrX=v;},get mode(){return mode},update,render,start,leader,flock,free,setTarget:v=>{ptrY=null;targetY=v;},spawnFree,get camX(){return camX}};
+}
+</script>
+</body>
+</html>
