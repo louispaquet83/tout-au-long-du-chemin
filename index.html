@@ -14,7 +14,7 @@ html,body{height:100%;overflow:hidden;background:#8794a1;touch-action:none;-webk
 body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;color:var(--ink)}
 canvas{position:fixed;inset:0;width:100%!important;height:100%!important;display:block}
 p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
-@media (max-width:600px){#intro p,#whisper,#end p{font-size:19.5px}}
+@media (max-width:600px){html #intro p,html #whisper,html #end p{font-size:23px;line-height:1.45}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -29,7 +29,7 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 #keys{display:none}
 #hud{position:fixed;left:22px;bottom:18px;z-index:2;font-size:20px;opacity:0;transition:opacity 2s;}
 #hud.on{opacity:.85}
-#end{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;text-align:center;opacity:0;pointer-events:none;transition:opacity 2.5s ease;width:min(80vw,340px)}
+#end{position:fixed;left:50%;top:80%;transform:translate(-50%,0);z-index:3;text-align:center;opacity:0;pointer-events:none;transition:opacity 2.5s ease;width:min(88vw,440px)}
 #end.on{opacity:1;pointer-events:auto}
 #end p{font-size:clamp(17px,2.4vw,21px);line-height:1.45;margin:0 0 16px;}
 #again{font:400 18px "Cormorant Garamond",Georgia,serif;color:#3d4b58;background:#faf7f0;border:0;border-radius:999px;padding:10px 26px;min-height:46px;cursor:pointer;}
@@ -1087,10 +1087,18 @@ function update(dt){
   if(mode!=='flock')cursorWake();else wakeLast=null;
   if(mode==='spin'&&spinDone>.85&&!endBox.classList.contains('on')){endBox.classList.add('on');sayQ.length=0;whisper.classList.remove('on');}
   if(mode==='spin'){pv.set(ringCX(),ringRs*ringSY*0,ringZ).project(camera);
-    endBox.style.left=((pv.x*.5+.5)*100)+'%';endBox.style.top=((.5-pv.y*.5)*100)+'%';
-    // keep the words inside the circle
-    const cx0=pv.x;pv.set(ringCX()+ringRs,0,ringZ).project(camera);const rpx=Math.abs(pv.x-cx0)*.5*innerWidth;
-    endBox.style.width=Math.max(180,rpx*1.55)+'px';}
+    endBox.style.left=((pv.x*.5+.5)*100)+'%';
+    if(IS_MOBILE){
+      // phones: the words and the button sit just under the circle
+      pv.set(ringCX(),-ringRs*ringSY,ringZ).project(camera);
+      endBox.style.transform='translate(-50%,0)';endBox.style.width='min(88vw,440px)';
+      endBox.style.top=Math.min(innerHeight-endBox.offsetHeight-16,(.5-pv.y*.5)*innerHeight+26)+'px';
+    }else{
+      // computers: centred inside the circle
+      const cy=(.5-pv.y*.5)*innerHeight,cx0=pv.x;
+      pv.set(ringCX()+ringRs,0,ringZ).project(camera);const rpx=Math.abs(pv.x-cx0)*.5*innerWidth;
+      endBox.style.transform='translate(-50%,-50%)';endBox.style.width=Math.max(200,rpx*1.5)+'px';endBox.style.top=cy+'px';
+    }}
   // ---- droplets
   for(let i=0;i<NDROP;i++){const p=drops[i];
     if(p.life>0){p.vy-=4.2*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.7;if(p.y<0)p.life=0;
