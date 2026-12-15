@@ -55,7 +55,7 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 <div id="hud" hidden></div>
 <button id="mute" aria-label="Couper le son">sound</button>
 <button id="replay" aria-label="Rejouer la séquence">rejouer</button>
-<div id="end"><p>A life is made of all the lives it&nbsp;touches.</p><button id="again">Relive the story</button><div id="dedic">For Milo, with love.<br>Dad, 2026.</div></div>
+<div id="end"><p>A life is made of all the lives it&nbsp;touches.</p><button id="again">Relive the story</button><div id="dedic">For Milo, with love.</div></div>
 <div id="err">Ce navigateur n'arrive pas à afficher le WebGL.</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1086,9 +1086,14 @@ function update(dt){
     endBox.style.left=((pv.x*.5+.5)*100)+'%';
     if(IS_MOBILE){
       // phones: the words and the button sit just under the circle
+      // phones: the button sits in the middle of the circle, the words and the dedication under it
+      const cy=(.5-pv.y*.5)*innerHeight;
       pv.set(ringCX(),-ringRs*ringSY,ringZ).project(camera);
       endBox.style.transform='translate(-50%,0)';endBox.style.width='min(88vw,440px)';
-      endBox.style.top=Math.min(innerHeight-endBox.offsetHeight-16,(.5-pv.y*.5)*innerHeight+26)+'px';
+      const top=Math.min(innerHeight-endBox.offsetHeight-16,(.5-pv.y*.5)*innerHeight+58);
+      endBox.style.top=top+'px';
+      againBtn.style.position='absolute';againBtn.style.left='50%';
+      againBtn.style.top=(cy-top-againBtn.offsetHeight/2)+'px';againBtn.style.transform='translateX(-50%)';
     }else{
       // computers: centred inside the circle
       const cy=(.5-pv.y*.5)*innerHeight,cx0=pv.x;
