@@ -35,10 +35,10 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 #again{font:400 18px "Cormorant Garamond",Georgia,serif;color:#3d4b58;background:#faf7f0;border:0;border-radius:999px;padding:10px 26px;min-height:46px;cursor:pointer;}
 #dedic{margin-top:22px;font:400 14px/1.5 "Cormorant Garamond",Georgia,serif;letter-spacing:.04em;color:rgba(255,255,255,.62)}
 #again:focus-visible{outline:2px solid #fff;outline-offset:3px}
-#replay{position:fixed;left:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
-#refl{position:fixed;right:70px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
+#replay{position:fixed;left:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer;font-size:21px}
+#refl{position:fixed;right:70px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer;font-size:21px}
 #refl:focus-visible{outline:2px solid #fff;outline-offset:3px}
-#mute{position:fixed;right:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
+#mute{position:fixed;right:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer;font-size:21px}
 #whisper{position:fixed;left:50%;top:auto;bottom:9%;transform:translateX(-50%);width:min(92vw,620px);text-align:center;z-index:2;font-size:clamp(17px,2.4vw,21px);line-height:1.5;opacity:0;transition:opacity 2.4s ease;pointer-events:none;}
 #whisper.on{opacity:.95}
 #whisper b{display:block;font-weight:500;font-size:clamp(24px,3.6vw,32px);margin-bottom:6px;letter-spacing:.01em}
@@ -53,7 +53,7 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 </div>
 <div id="whisper"></div>
 <div id="hud" hidden></div>
-<button id="mute" aria-label="Couper le son">sound</button>
+<button id="mute" aria-label="Couper le son">Sound</button>
 <button id="replay" aria-label="Rejouer la séquence">rejouer</button>
 <div id="end"><p>A life is made of all the lives it&nbsp;touches.</p><button id="again">Relive the story</button><div id="dedic">For Milo, with love.</div></div>
 <div id="err">Ce navigateur n'arrive pas à afficher le WebGL.</div>
@@ -770,7 +770,7 @@ const reflBtn={textContent:'',addEventListener(){}};mirrorMode=true;
 function setRefl(v){mirrorMode=v;reflBtn.textContent=v?'reflet : miroir':'reflet : lumière';try{localStorage.setItem('martinets-reflet',v?'miroir':'lumiere');}catch(e){}}
 setRefl(mirrorMode);
 reflBtn.addEventListener('click',e=>{e.stopPropagation();setRefl(!mirrorMode);});
-muteBtn.addEventListener('click',()=>{initAudio();muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.8,AC.currentTime,.2);muteBtn.textContent=muted?'muted':'sound';});
+muteBtn.addEventListener('click',()=>{initAudio();muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.8,AC.currentTime,.2);muteBtn.textContent=muted?'Muted':'Sound';});
 const LINES={
   2:['','Then comes another.'],3:['','And another.'],4:['','Some by chance.'],5:['','Some by choice.'],
   6:['','Some feel like home.'],7:['','Some change us forever.'],8:['','Some stay for a moment.'],
