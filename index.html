@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Tout au long du chemin</title>
+<title>Along the way</title>
 <meta name="claude:search" content="Petit jeu contemplatif en WebGL : vue plongeante sur une eau calme qui reflète un ciel pâle, un martinet vole de gauche à droite pendant que l'eau défile. On le fait monter ou descendre jusqu'à plonger dans l'eau, et on rassemble d'autres oiseaux qui volent avec lui, chacun portant son petit soleil reflété. Jeu poétique et d'ambiance.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -33,6 +33,7 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 #end.on{opacity:1;pointer-events:auto}
 #end p{font-size:clamp(17px,2.4vw,21px);line-height:1.45;margin:0 0 16px;}
 #again{font:400 18px "Cormorant Garamond",Georgia,serif;color:#3d4b58;background:#faf7f0;border:0;border-radius:999px;padding:10px 26px;min-height:46px;cursor:pointer;}
+#dedic{margin-top:22px;font:400 14px/1.5 "Cormorant Garamond",Georgia,serif;letter-spacing:.04em;color:rgba(255,255,255,.62)}
 #again:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #replay{position:fixed;left:16px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
 #refl{position:fixed;right:70px;top:14px;z-index:2;background:none;border:0;color:var(--ink);font:17px "Cormorant Garamond",Georgia,serif;opacity:.7;min-height:44px;padding:0 10px;cursor:pointer}
@@ -45,16 +46,16 @@ p,#whisper,#end p{text-wrap:pretty}h1{text-wrap:balance}
 </style>
 <div id="intro">
   <div>
-    <h1>Tout au long du chemin</h1>
-    <p>On commence tous notre vie seuls. Puis, au fil du chemin, des gens nous&nbsp;rejoignent.</p>
-    <button id="go">Prendre son envol</button>
+    <h1>Along the way</h1>
+    <p>Every life begins with a single&nbsp;story.<br>Until others become part of&nbsp;it.</p>
+    <button id="go">Take flight</button>
   </div>
 </div>
 <div id="whisper"></div>
 <div id="hud" hidden></div>
-<button id="mute" aria-label="Couper le son">son</button>
+<button id="mute" aria-label="Couper le son">sound</button>
 <button id="replay" aria-label="Rejouer la séquence">rejouer</button>
-<div id="end"><p>Chaque rencontre nous transforme et nous rend plus&nbsp;forts.</p><button id="again">Revivre l’histoire</button></div>
+<div id="end"><p>A life is made of all the lives it&nbsp;touches.</p><button id="again">Relive the story</button><div id="dedic">For Milo, with love.<br>Dad, 2026.</div></div>
 <div id="err">Ce navigateur n'arrive pas à afficher le WebGL.</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -749,6 +750,7 @@ updHud();
 const SKIP_TO_CIRCLE=false;
 function start(){if(started)return;started=true;intro.classList.add('gone');hud.classList.add('on');
   if(SKIP_TO_CIRCLE){skipToCircle();return;}
+  setTimeout(()=>say('It starts with one.'),1600);
 }
 function skipToCircle(){
   // nine companions already flying with the player, then straight into the circle
@@ -768,17 +770,11 @@ const reflBtn={textContent:'',addEventListener(){}};mirrorMode=true;
 function setRefl(v){mirrorMode=v;reflBtn.textContent=v?'reflet : miroir':'reflet : lumière';try{localStorage.setItem('martinets-reflet',v?'miroir':'lumiere');}catch(e){}}
 setRefl(mirrorMode);
 reflBtn.addEventListener('click',e=>{e.stopPropagation();setRefl(!mirrorMode);});
-muteBtn.addEventListener('click',()=>{initAudio();muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.8,AC.currentTime,.2);muteBtn.textContent=muted?'silence':'son';});
+muteBtn.addEventListener('click',()=>{initAudio();muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.8,AC.currentTime,.2);muteBtn.textContent=muted?'muted':'sound';});
 const LINES={
-  2:['Maman','D’abord, maman. Une présence aimante, là dès les premiers jours.'],
-  3:['Papa','Puis papa, avec sa façon bien à lui de prendre soin, d’encourager et de faire rire.'],
-  4:['Les grands-parents','Les grands-parents aussi attendaient cette rencontre. Eux aussi avaient déjà tant d’amour à donner.'],
-  5:['La famille','Autour, toute une famille, avec ses bras ouverts et ses façons bien à elle d’être présente.'],
-  6:['Un premier ami','Puis vient le premier ami : quelqu’un avec qui partager des jeux, des secrets et des fous rires.'],
-  7:['Les amis','Avec le temps, certains amis restent. Ils finissent par faire partie de la famille, même sans en porter le nom.'],
-  8:['L’amour','Et peut-être qu’un jour, on rencontrera quelqu’un qu’on aimera et qui choisira d’avancer à nos côtés.'],
-  9:['Sa propre famille','Peut-être qu’à son tour, on construira une famille, à sa façon.'],
-  10:['Les rencontres à venir','Et la vie continue. D’autres personnes entreront dans notre histoire, parfois pour longtemps, parfois pour un bout de chemin.']};
+  2:['','Then comes another.'],3:['','And another.'],4:['','Some by chance.'],5:['','Some by choice.'],
+  6:['','Some feel like home.'],7:['','Some change us forever.'],8:['','Some stay for a moment.'],
+  9:['','Others for a lifetime.'],10:['','And some we have yet to meet.']};
 const RING_AT=10;
 
 /* ================= update ================= */
@@ -810,7 +806,7 @@ function startRing(){
   // left-most bird near the left water point, the middle one at the top
   o.forEach((b,i)=>{b.pOff=RING_FA/2+(i-(n-1)/2)/n;b.gd=rand(0,.6)+Math.abs(i-(n-1)/2)*.1;if(b.vx===undefined)b.vx=SPEED;b.vz=b.vz||0;b.joinT=0;b.rb=0;b.ptx=undefined;b.vy=b.vy||0;});
   leader.stoop=false;leader.glideB=false;
-  say('Au fil du temps, on trouve les siens.');
+  say('Little by little, we find our people.');
 }
 const SUN_H=1.55,SUNF=new THREE.Vector3(),GATHER=new THREE.Vector3(),GATHER_M=new THREE.Vector3();let GATHER_K=1;
 let sunAmt=0,sunSaid=false;
@@ -1037,7 +1033,7 @@ function update(dt){
     // ---- the circle: the player now shapes it
     cruise=lerp(cruise,0,1-Math.exp(-dt*.9));
     L.bx+=cruise*dt;
-    if(mode==='gather'&&modeT>6){mode='ring';modeT=0;say('Tout ce monde fait partie de nous.');}
+    if(mode==='gather'&&modeT>6){mode='ring';modeT=0;say('And a little of each other stays with us.');}
     // no control any more: the circle settles at the centre of the screen and turns by itself
     ringOX+=(ringOXT-ringOX)*(1-Math.exp(-dt*.8));
     ringPh+=dt/RING_T*spinMul;
